@@ -10,30 +10,46 @@
 
 html, body { height: 100%; }
 
+/* 全站字体：回到原来的雅黑一套；Windows 上是微软雅黑，Mac 上苹方，其他系统走无衬线。 */
+:root {
+  --mc-font: "Microsoft YaHei", "PingFang SC", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
 body {
   margin: 0;
+  padding-top: var(--mc-nav-h, 57px);   /* 导航钉死了，正文给它让出这条高度 */
   background: var(--mc-bg);
   color: var(--mc-text);
-  font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+  font-family: var(--mc-font);
   font-size: 14px;
   line-height: 1.65;
   -webkit-font-smoothing: antialiased;
 }
 
+button, input, select, textarea {
+  font-family: var(--mc-font);
+}
+
 a { color: var(--mc-accent); text-decoration: none; }
 a:hover { color: var(--mc-accent-hover); }
 
-/* ---------------- 顶部导航 ---------------- */
+/* ---------------- 顶部导航 ----------------
+ * 钉死在视口顶上：正文怎么滚，品牌名 / 四个页面 / 就绪 都不动。
+ * 灵动岛也是 fixed，两者在同一个高度层上，一起定住。
+ */
 .nav {
-  position: sticky;
+  position: fixed;
   top: 0;
-  z-index: 30;
+  left: 0;
+  right: 0;
+  z-index: 70;
   display: flex;
   align-items: center;
   gap: 18px;
   padding: 10px 22px;
   background: var(--mc-surface);
   border-bottom: 1px solid var(--mc-border);
+  overflow: hidden;          /* 环境光那层 ::after 要越界一点，裁在导航条里 */
 }
 
 .brand {
@@ -56,7 +72,7 @@ a:hover { color: var(--mc-accent-hover); }
 .nav-links a {
   padding: 6px 12px;
   border-radius: 8px;
-  color: var(--mc-text-muted);
+  color: var(--mc-text);          /* 没点过的用正文色（黑），灰色那档在玻璃上看不清 */
   font-size: 13px;
   transition: background .18s, color .18s;
 }
@@ -245,20 +261,7 @@ label.field span { display: block; font-size: 12px; color: var(--mc-text-muted);
   font-size: 13px;
 }
 
-/* 进度日志 */
-.log {
-  margin-top: 12px;
-  background: #14161a;
-  color: #cfd6e0;
-  border-radius: var(--mc-radius-sm);
-  padding: 12px 14px;
-  font-family: Consolas, "Cascadia Mono", monospace;
-  font-size: 12px;
-  line-height: 1.6;
-  max-height: 320px;
-  overflow: auto;
-  white-space: pre-wrap;
-}
+/* 日志框已整块删除：进度条旁边直接读秒，不再堆日志 */
 
 footer.foot {
   text-align: center;
@@ -269,8 +272,208 @@ footer.foot {
 
 /* ---------------- 识别进度：彩虹流动条 ---------------- */
 .rainbow { margin-top: 16px; }
+.rainbow-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.rainbow-pct {
+  flex: 0 0 auto;
+  min-width: 40px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--mc-text-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+
+.rainbow-time {
+  flex: 0 0 auto;
+  min-width: 58px;
+  font-size: 12.5px;
+  color: var(--mc-text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---------------- 演奏形式：独奏 / 伴奏（胶囊分段） ---------------- */
+.role-seg {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--mc-border);
+  border-radius: 12px;
+  background: var(--mc-surface-alt);
+}
+.role-btn {
+  flex: 1 1 auto;
+  min-width: 66px;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--mc-text-muted);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background .2s ease, color .2s ease, border-color .2s ease;
+}
+.role-btn:hover:not(.on) { background: var(--mc-accent-soft); color: var(--mc-accent); }
+
+/* ---------------- 大模型下拉：点开是往下一推 + 淡入，收起从下往上卷 ---------------- */
+.model-pick { position: relative; }
+.model-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 116px;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--mc-border);
+  border-radius: 12px;
+  background: var(--mc-surface);
+  color: var(--mc-text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color .18s ease, background .18s ease, box-shadow .18s ease;
+}
+.model-btn:hover { border-color: var(--mc-accent); background: var(--mc-accent-soft); }
+.model-btn[aria-expanded="true"] {
+  border-color: var(--mc-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mc-accent) 12%, transparent);
+}
+/* 模型名：行高压到 1，文字行盒正好居中，避免默认 1.65 行高把字顶偏 */
+#model-text { line-height: 1; position: relative; top: 1px; }
+.model-caret {
+  margin-left: auto;
+  color: var(--mc-text-muted);
+  transition: transform .22s cubic-bezier(.3, .8, .3, 1), color .18s ease;
+}
+.model-btn[aria-expanded="true"] .model-caret { transform: rotate(180deg); color: var(--mc-accent); }
+.model-menu {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
+  min-width: 100%;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border: 1px solid var(--mc-border);
+  border-radius: 12px;
+  background: var(--mc-surface);
+  box-shadow: 0 12px 30px color-mix(in srgb, var(--mc-accent) 14%, rgba(0, 0, 0, .22));
+  opacity: 0;
+  transform: translateY(-6px) scale(.98);
+  transform-origin: top center;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .18s ease, transform .22s cubic-bezier(.3, .8, .3, 1), visibility 0s linear .18s;
+}
+.model-menu.open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity .18s ease, transform .22s cubic-bezier(.3, .8, .3, 1), visibility 0s;
+}
+.model-opt {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--mc-text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background .16s ease, color .16s ease;
+}
+.model-opt:hover { background: var(--mc-accent-soft); color: var(--mc-accent); }
+.model-opt.on { background: var(--mc-accent-soft); color: var(--mc-accent); font-weight: 600; }
+
+/* ================= 移动端（≤768px） =================
+ * 桌面那套两列布局到手机上就挤成一团，这里统一收成单列：
+ * 卡片上下排、输入框占满一行、按钮通栏；灵动岛挪到屏幕底部做悬浮胶囊（见 island.css）。
+ */
+@media (max-width: 768px) {
+  body {
+    font-size: 14px;
+    /* 岛挂在底部，给页脚和最后一个按钮留出它的高度，别压住内容 */
+    padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px));
+    -webkit-text-size-adjust: 100%;
+  }
+
+  /* 导航：缩字号、去缝隙，四项挤在一行 */
+  .nav { padding: 8px 12px; gap: 8px; }
+  .brand { font-size: 15px; }
+  .brand small { display: none; }
+  .nav-links { margin-left: 0; gap: 2px; }
+  .nav-links a { padding: 6px 8px; font-size: 12.5px; }
+  .nav-right { gap: 6px; }
+  .chip { font-size: 11.5px; padding: 3px 8px; }
+
+  /* 页面与卡片 */
+  .page { max-width: 100%; padding: 18px 12px 24px; }
+  .card { padding: 16px 14px; border-radius: 16px; }
+  .card + .card { margin-top: 12px; }
+  .card-head { flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .card-head h2 { font-size: 14.5px; }
+  h1 { font-size: 19px; line-height: 1.35; }
+  .sub { font-size: 12.5px; margin-bottom: 14px; }
+
+  /* 所有两列容器 → 单列纵向 */
+  .row { flex-direction: column; align-items: stretch; gap: 12px; }
+  .row > * { flex: 1 1 auto; width: 100%; min-width: 0; }
+  .grid-2 { grid-template-columns: 1fr; gap: 12px; }
+  .shots { grid-template-columns: 1fr; gap: 10px; }
+
+  /* 控件自适应：输入框占满、按钮通栏 */
+  .field { width: 100%; }
+  .field input, .field select { width: 100%; }
+  .row > button, #run, .btn-primary { width: 100%; height: 46px; }
+  .btn, button { font-size: 13.5px; }
+  .shot { padding: 14px 12px; }
+  .drop { padding: 14px 12px; }
+  .drop .big { font-size: 14px; }
+
+  /* 独奏/伴奏、大模型：整行铺满 */
+  .role-seg { width: 100%; }
+  .role-btn { flex: 1 1 0; height: 38px; }
+  .model-pick { width: 100%; }
+  .model-btn { width: 100%; height: 42px; }
+
+  /* 进度条：百分数和秒数先占一行，彩虹条独占下一行 */
+  .rainbow-row { flex-wrap: wrap; gap: 4px 10px; }
+  .rainbow-track { flex: 1 1 100%; order: 3; margin-top: 2px; }
+  .rainbow-pct { order: 1; min-width: 0; }
+  .rainbow-time { order: 2; margin-left: auto; text-align: right; }
+  .rainbow-label { font-size: 12px; }
+
+  /* 两列键值说明改紧凑 */
+  .kv { grid-template-columns: 78px 1fr; gap: 6px 10px; font-size: 12.5px; }
+
+  /* 设置页：标签在上、控件在下 */
+  .setting-row { flex-direction: column; align-items: stretch; gap: 8px; }
+  .setting-row .label { flex: 0 0 auto; }
+  .setting-row .ctrl { flex-wrap: wrap; }
+  .setting-row input[type="range"] { min-width: 0; }
+}
+.role-btn.on {
+  background: var(--mc-accent);
+  border-color: var(--mc-accent);
+  color: var(--mc-on-accent);
+  font-weight: 600;
+}
 .rainbow-track {
   position: relative;
+  flex: 1 1 auto;
   height: 10px;
   border-radius: 6px;
   overflow: hidden;
@@ -280,22 +483,19 @@ footer.foot {
 .rainbow-bar {
   position: absolute;
   top: 0; bottom: 0; left: 0;
-  width: 45%;
+  width: 0%;
   border-radius: 6px;
   background: linear-gradient(90deg,
     #ff5f6d, #ffb56b, #ffe66d, #5ce1b9, #4facfe, #b06ab3, #ff5f6d);
   background-size: 200% 100%;
   box-shadow: 0 0 12px color-mix(in srgb, var(--mc-accent) 7%, transparent);
-  animation: mc-rainbow 2.4s linear infinite, mc-scan 1.8s ease-in-out infinite alternate;
-  will-change: transform, background-position;
+  animation: mc-rainbow 2.4s linear infinite;
+  transition: width .8s cubic-bezier(.3, .8, .3, 1);
+  will-change: width, background-position;
 }
 @keyframes mc-rainbow {
   from { background-position: 0 0; }
   to   { background-position: 200% 0; }
-}
-@keyframes mc-scan {
-  from { transform: translateX(-8%); }
-  to   { transform: translateX(126%); }
 }
 .rainbow-label {
   margin-top: 8px;
@@ -440,7 +640,13 @@ html[data-glass="liquid"] .nav::before {
   background: linear-gradient(180deg, rgba(255, 255, 255, .55), rgba(255, 255, 255, 0));
 }
 html[data-glass="liquid"] .card,
-html[data-glass="liquid"] .nav { position: relative; overflow: hidden; }
+html[data-glass="liquid"] .nav { overflow: hidden; }
+html[data-glass="liquid"] .card { position: relative; }
+
+/* 导航是钉死在顶上的，下面是本来会滚过去的内容：
+   玻璃得糊得更实一点，别让正文从里面透出来 */
+html[data-glass="frosted"] .nav { background: rgba(255, 255, 255, .9); }
+html[data-glass="liquid"] .nav { background-color: rgba(255, 255, 255, .42); }
 
 /* 深色壁纸下，卡片外的文字跟着提亮 */
 html[data-glass="liquid"] .page > h1,
@@ -471,6 +677,26 @@ html[data-glass="liquid"] .card::before,
 html[data-glass="liquid"] .nav::before {
   height: 14px;
   background: linear-gradient(180deg, rgba(255, 255, 255, .46), rgba(255, 255, 255, 0));
+}
+
+/* ---------- 顶栏环境光（Ambient Adaptive Glass） ----------
+   和岛同一套思路：玻璃底下垫几团跟着主题色走的柔光，
+   换主题自动换色，配合背景模糊，像把周围的光吸进玻璃里。
+   ::after 在整个项目里没被用过，正好拿来当这层光；z-index:-1 压在内容下面。
+   这层光**不跟着动**：玻璃里跑动画会让浏览器每帧重算一次背景模糊，很吃性能。
+   关掉玻璃（glass-none）就不放，别让白板也泛彩。 */
+html:not([data-glass="none"]) .nav::after {
+  content: "";
+  position: absolute;
+  inset: -40% -8%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(44% 140% at 13% 42%, color-mix(in srgb, var(--mc-accent) 42%, transparent), transparent 70%),
+    radial-gradient(36% 130% at 50% 62%, color-mix(in srgb, var(--mc-accent) 26%, transparent), transparent 72%),
+    radial-gradient(40% 140% at 84% 46%, color-mix(in srgb, var(--mc-accent) 34%, transparent), transparent 70%);
+  filter: blur(18px);
+  opacity: .55;
 }
 
 /* ================= 全部按钮：PCL 那种轻微上跳 ================= */
@@ -804,29 +1030,6 @@ button, .btn, .chip, .badge, .theme-item, .seg button { border-radius: 999px; }
 }
 .item:hover, .plan-line:hover { transform: translateY(-1px); }
 
-/* ---------- 性能模式：大面积模糊会拖慢滚动和动画，老机器上直接关掉 ---------- */
-html[data-perf="low"] .card,
-html[data-perf="low"] .island,
-html[data-perf="low"] .drop,
-html[data-perf="low"] .nav {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-html[data-perf="low"] .island::before,
-html[data-perf="low"] .island::after,
-html[data-perf="low"] .card::before {
-  display: none !important;
-}
-html[data-perf="low"] .card:hover {
-  box-shadow: none;
-  transform: none;
-}
-html[data-perf="low"] * {
-  animation-duration: .01ms !important;
-  animation-iteration-count: 1 !important;
-  transition-duration: .08s !important;
-}
-
 /* ---------- 卡片悬浮收尾：影子只准变重，玻璃那圈高光不许被盖掉 ---------- */
 /* 原来 hover 只留一层 13% 的淡影，比常态那套「投影+白环+内侧高光」还轻，
    所以一放上去反倒更平。这里按三档玻璃各写一遍，静态样式一个像素都没动。 */
@@ -849,10 +1052,6 @@ html[data-glass="liquid"] .card:hover {
               0 0 0 1px rgba(255, 255, 255, .62),
               inset 0 1px 0 #fff,
               inset 0 -10px 22px color-mix(in srgb, var(--mc-accent) 7%, transparent);
-}
-html[data-perf="low"] .card:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 10px 24px color-mix(in srgb, var(--mc-accent) 14%, transparent);
 }
 
 /* 名字胶囊：静着是淡底，鼠标上去抬 1px、影子重一点 */
@@ -983,4 +1182,384 @@ h1 { font-size: 27px; letter-spacing: .2px; margin-bottom: 8px; }
 .sw.on::after { left: 22px; }
 /* 线上页面的开关也在 settings.html 里定义过一份，这里一起覆盖 */
 .sw.on { background: var(--mc-accent); }
+/* ================= 小铅笔：圆形按钮，永远贴最右 ================= */
+.measure-line.plan-row, .plan-line { position: relative; padding-right: 46px; }
+
+.measure-line.plan-row > .pen-btn,
+.plan-line > .pen-btn {
+  position: absolute !important;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3 !important;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--mc-border);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  color: var(--mc-accent);
+  background: var(--mc-card, #fff);
+  opacity: .72;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .05);
+  transition: opacity .18s ease, box-shadow .22s ease, transform .22s cubic-bezier(.34, 1.4, .5, 1), background .18s ease;
+}
+.measure-line.plan-row > .pen-btn:hover,
+.plan-line > .pen-btn:hover,
+.measure-line.plan-row > .pen-btn.pen-on,
+.plan-line > .pen-btn.pen-on {
+  opacity: 1;
+  background: var(--mc-accent-soft);
+  border-color: transparent;
+  transform: translateY(-50%) translateY(-2px) scale(1.06);
+  box-shadow: 0 7px 16px color-mix(in srgb, var(--mc-accent) 26%, transparent), 0 1px 3px rgba(0, 0, 0, .08);
+}
+.measure-line.plan-row > .pen-btn:active,
+.plan-line > .pen-btn:active { transform: translateY(-50%) translateY(0) scale(.97); box-shadow: 0 2px 6px rgba(0,0,0,.1); }
+.measure-line.plan-row > .pen-btn:focus-visible,
+.plan-line > .pen-btn:focus-visible { opacity: 1; outline: 2px solid var(--mc-accent); outline-offset: 2px; }
+.measure-line.plan-row > .pen-btn svg,
+.plan-line > .pen-btn svg { width: 13px; height: 13px; }
+
+/* 弹出的小面板：浮起来，排版规整 */
+.pen-panel {
+  position: absolute;
+  z-index: 240;
+  width: 272px;
+  box-sizing: border-box;
+  padding: 14px 16px 14px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--mc-card, #fff) 90%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.5);
+  backdrop-filter: blur(16px) saturate(1.5);
+  color: var(--mc-text);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, .16), 0 4px 12px rgba(0, 0, 0, .08), 0 0 0 1px var(--mc-border);
+  font-size: 12.5px;
+  transform-origin: top right;
+  animation: pen-pop .18s cubic-bezier(.32, 1.3, .5, 1);
+}
+@keyframes pen-pop { from { opacity: 0; transform: translateY(-6px) scale(.94); } to { opacity: 1; transform: none; } }
+
+.pen-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--mc-border);
+}
+.pen-head b { font-size: 13px; font-weight: 600; letter-spacing: .2px; }
+.pen-head span { font-size: 11.5px; color: var(--mc-text-muted); font-family: Consolas, monospace; }
+
+.pen-field {
+  display: grid;
+  grid-template-columns: 38px 1fr;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.pen-field > label { color: var(--mc-text-muted); white-space: nowrap; }
+.pen-ctl { display: flex; align-items: center; gap: 8px; }
+
+.pen-num {
+  width: 66px;
+  padding: 7px 9px;
+  box-sizing: border-box;
+  font-size: 13px;
+  text-align: center;
+  border: 1px solid var(--mc-border);
+  border-radius: 9px;
+  background: var(--mc-bg-soft, #f7f7f9);
+  color: inherit;
+  transition: border-color .16s ease, box-shadow .16s ease;
+}
+.pen-num:focus { outline: none; border-color: var(--mc-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--mc-accent) 16%, transparent); }
+.pen-sel {
+  width: 62px;
+  padding: 7px 6px;
+  font-size: 13px;
+  border: 1px solid var(--mc-border);
+  border-radius: 9px;
+  background: var(--mc-bg-soft, #f7f7f9);
+  color: inherit;
+  cursor: pointer;
+  transition: border-color .16s ease;
+}
+.pen-sel:hover { border-color: var(--mc-accent); }
+.pen-slash, .pen-unit { color: var(--mc-text-muted); font-size: 12px; }
+.pen-note {
+  margin: 2px 0 12px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--mc-text-muted);
+}
+.pen-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.pen-foot .btn {
+  padding: 7px 16px;
+  font-size: 12.5px;
+  border-radius: 999px;
+  transition: transform .18s ease, box-shadow .18s ease;
+}
+.pen-foot .btn:hover { transform: translateY(-1px); box-shadow: 0 6px 14px rgba(0, 0, 0, .12); }
+/* 全站按钮的悬浮手感和铅笔保持一致 */
+.btn { transition: transform .18s cubic-bezier(.34,1.4,.5,1), box-shadow .22s ease, background .18s ease, color .18s ease; }
+.btn:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(0, 0, 0, .10); }
+.btn:active { transform: translateY(0) scale(.98); box-shadow: 0 2px 6px rgba(0, 0, 0, .08); }
+
+/* 数字框去掉上下箭头，看着干净些 */
+.pen-num::-webkit-outer-spin-button,
+.pen-num::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.pen-num { appearance: textfield; -moz-appearance: textfield; }
+
+.pen-at { width: 66px; }
+.pen-reset {
+  margin-right: auto; align-self: center;
+  padding: 0; border: 0; background: none;
+  font-size: 11.5px; color: var(--mc-text-muted);
+  text-decoration: underline dotted; text-underline-offset: 3px;
+  cursor: pointer; transition: color .16s ease;
+}
+.pen-reset:hover { color: var(--mc-accent); }
+
+.pen-unit { white-space: nowrap; }
+.pen-field > label { white-space: nowrap; }
+
+/* 拍号两栏、起始小节栏：一律等宽可直接输入 */
+.pen-num, .pen-den, .pen-at { width: 70px; }
+.pen-field { grid-template-columns: 40px 1fr; }
+
+/* ================= 移动端收尾覆盖 =================
+ * 文件后段的整页皮肤样式又把 .page 的上边距写回 150px，这里必须再压一次，
+ * 否则手机上顶部会空出一大片。导航里的页面名也不许再按单个字折行。
+ */
+@media (max-width: 768px) {
+  .page { max-width: 100%; padding: 18px 12px 110px; }
+  .nav { flex-wrap: nowrap; }
+  .nav-links a { white-space: nowrap; }
+  .brand { white-space: nowrap; }
+  .chip { white-space: nowrap; }
+  .nav-right { flex: 0 0 auto; }
+
+  /* 设置行横排改竖排后，label 的 flex-basis 会变成“高度”，一块占掉 190px，
+     把那几条设置撑出巨大的空白。这里统一改成按内容高度走。
+     这些页面在 head 里有自己的 inline <style>（比本文件后加载），所以要用
+     html body 提一级特异性、个别属性直接 !important，否则压不住。 */
+  html body .setting-row { flex-direction: column !important; align-items: stretch !important; gap: 8px; }
+  html body .setting-row .label { flex: 0 0 auto !important; width: 100%; }
+  html body .setting-row .ctrl { width: 100%; flex-wrap: wrap; gap: 8px; }
+  html body .setting-row .ctrl input,
+  html body .setting-row .ctrl select { min-width: 0 !important; width: 100% !important; flex: 1 1 100% !important; }
+  html body .setting-row .ctrl input[type="range"] { flex: 1 1 100% !important; }
+
+  /* 字号自适应：小屏正文略收，标题不缩太狠 */
+  body { font-size: clamp(13.5px, 3.7vw, 15px); }
+
+  /* 节拍器页：三个按钮挤在一行会一个字一行，改成能换行的等宽块 */
+  html body .metro-actions { flex-wrap: nowrap; gap: 8px; }
+  html body .metro-actions button { flex: 1 1 0; min-width: 0; white-space: nowrap; padding: 0 8px; height: 44px; }
+  html body .switch label { font-size: 12.5px; line-height: 1.5; text-align: left; }
+  html body .metro-big { font-size: clamp(48px, 16vw, 64px); }
+  html body .plan-line { font-size: 12.5px; gap: 8px; }
+  html body .plan-line .bars { min-width: 72px; }
+}
+
+/* 更窄的手机（≤480px）：导航里再塞「就绪」那个小标会把它挤成竖排，直接收掉 */
+@media (max-width: 480px) {
+  .nav-right { display: none; }
+  .brand { font-size: 14px; }
+  .nav-links a { padding: 6px 6px; font-size: 12px; }
+  .metro-actions button { font-size: 13px; padding: 0 6px; }
+}
+
+/* ================= 触控反馈（手机没有 hover，只能靠 :active 给手感） =================
+ * 只在「没有悬停能力的设备」上开，桌面鼠标那套 hover 不受影响。
+ */
+@media (hover: none), (pointer: coarse) {
+
+  html, body { -webkit-tap-highlight-color: transparent; }
+
+  /* 所有可点元素：去掉 iOS 那圈蓝色点击高亮，给个跟手的短过渡 */
+  .nav-links a,
+  .chip,
+  .drop,
+  .shot,
+  .item,
+  .plan-line,
+  .file-item,
+  .theme-item,
+  .btn,
+  .btn-primary,
+  .btn-ghost,
+  .role-btn,
+  .model-btn,
+  .model-opt,
+  .metro-seg,
+  .seg-btn,
+  .pen,
+  .tab,
+  button,
+  [role="button"] {
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+    touch-action: manipulation;
+    transition: transform .1s ease, background-color .1s ease,
+                box-shadow .1s ease, color .1s ease, border-color .1s ease;
+    transform-origin: center;
+  }
+
+  /* 小控件按得狠一点，大卡片收得轻一点，免得整屏都在抖 */
+  .nav-links a:active,
+  .chip:active,
+  .role-btn:active,
+  .model-btn:active,
+  .model-opt:active,
+  .metro-seg:active,
+  .seg-btn:active,
+  .pen:active,
+  .tab:active,
+  .btn:active,
+  .btn-primary:active,
+  .btn-ghost:active,
+  button:active,
+  [role="button"]:active {
+    transform: scale(.96);
+    background-color: color-mix(in srgb, var(--mc-accent) 16%, transparent);
+  }
+
+  .drop:active,
+  .shot:active,
+  .item:active,
+  .plan-line:active,
+  .file-item:active,
+  .theme-item:active {
+    transform: scale(.985);
+    background-color: color-mix(in srgb, var(--mc-accent) 12%, transparent);
+  }
+
+  /* 正在选中的那档不许被按小了，否则像点错了 */
+  .role-btn.on:active,
+  .model-opt.on:active,
+  .seg-btn.on:active {
+    transform: scale(.99);
+  }
+}
+
+
+/* ============ 右下角“当前登录用户”小胶囊（auth-guard.js 挂上去的） ============ */
+#mc-user-chip {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 46vw;
+  padding: 7px 13px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  line-height: 1.2;
+  color: var(--mc-text);
+  text-decoration: none;
+  background: color-mix(in srgb, var(--mc-surface, #ffffff) 84%, transparent);
+  border: 1px solid var(--mc-border);
+  box-shadow: 0 6px 20px rgba(20, 30, 70, .12);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(140%);
+  transition: transform .16s ease, box-shadow .16s ease;
+}
+#mc-user-chip:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 9px 26px rgba(20, 30, 70, .18);
+}
+#mc-user-chip .mc-chip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mc-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mc-accent) 16%, transparent);
+  flex: none;
+}
+#mc-user-chip .mc-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-glass="none"] #mc-user-chip {
+  background: #fff;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+@media (max-width: 480px) {
+  #mc-user-chip { right: 10px; bottom: 10px; font-size: 12px; padding: 6px 11px; }
+}
+
+/* 未解锁的「流光溢彩」占位项：旁边一行小字写解锁条件 */
+.theme-item.lock {
+  cursor: default;
+  opacity: .72;
+}
+.theme-item.lock:hover {
+  transform: none;
+  box-shadow: none;
+}
+.theme-item.lock .theme-lock-tag {
+  margin-left: auto;
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--mc-text-muted);
+  background: color-mix(in srgb, var(--mc-accent) 10%, transparent);
+  border: 1px solid var(--mc-border);
+  white-space: nowrap;
+}
+@media (max-width: 480px) {
+  .theme-item.lock .theme-lock-tag { font-size: 10.5px; padding: 2px 6px; }
+}
+
+/* ---------- 账号页：本机账号切换 ---------- */
+.acc-switch-list { display:flex; flex-direction:column; gap:8px; margin-bottom:6px; }
+.sw-row {
+  display:flex; align-items:center; gap:10px; padding:8px 10px;
+  border:1px solid var(--mc-border, #e6e7ec); border-radius:12px;
+  background:rgba(255,255,255,.55);
+  cursor:pointer;                          /* 整行可点：不用再找“切换”按钮 */
+  transition:background .15s ease, border-color .15s ease, transform .12s ease;
+}
+.sw-row:not(.cur):hover {
+  border-color: color-mix(in srgb, var(--mc-accent) 45%, var(--mc-border, #e6e7ec));
+  background: color-mix(in srgb, var(--mc-accent) 7%, rgba(255,255,255,.75));
+}
+.sw-row:not(.cur):active { transform:scale(.995); }
+.sw-row:focus-visible { outline:2px solid color-mix(in srgb, var(--mc-accent) 55%, transparent); outline-offset:2px; }
+.sw-row.cur { border-color:var(--mc-accent); background:var(--mc-accent-soft); cursor:default; }
+.sw-avatar {
+  width:26px; height:26px; border-radius:13px; flex:0 0 auto;
+  display:flex; align-items:center; justify-content:center;
+  font-size:13px; font-weight:600; color:#fff; background:var(--mc-accent);
+}
+.sw-name { font-size:13.5px; }
+.sw-badge {
+  font-size:11px; padding:1px 7px; border-radius:999px;
+  border:1px solid var(--mc-border, #e6e7ec); color:var(--mc-text-muted);
+}
+.sw-badge.stale { color:#d14343; border-color:#f0c2c2; }
+.sw-fill { flex:1 1 auto; }
+.sw-cur { font-size:12px; color:var(--mc-accent); }
+.sw-del {
+  border:none; background:none; padding:2px 4px; cursor:pointer;
+  font-size:11.5px; color:var(--mc-text-muted);
+}
+.sw-del:hover { color:#d14343; }
 
