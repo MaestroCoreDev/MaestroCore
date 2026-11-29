@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-glass="liquid" data-anim="on">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,6 +7,8 @@
 <link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="assets/base.css">
 <link rel="stylesheet" href="assets/island.css">
+<link rel="stylesheet" href="assets/aura.css">
+<link rel="stylesheet" href="assets/release.css">
 <link rel="stylesheet" href="assets/sponsors.css">
 <style>
   .setting-row { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--mc-border); }
@@ -24,6 +26,15 @@
   .theme-item.on { border-color: var(--mc-accent); background: var(--mc-accent-soft); }
   .swatch { width: 16px; height: 16px; border-radius: 8px; }
 </style>
+<link rel="icon" href="assets/img/favicon.ico">
+<link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
+<meta name="theme-color" content="#f6f6f8">
+<meta property="og:site_name" content="MaestroCore">
+<meta property="og:image" content="https://MaestroCore.cn/assets/img/cover.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://MaestroCore.cn/assets/img/cover.png">
 </head>
 <body data-page="settings">
 
@@ -34,6 +45,7 @@
     <a href="history.html">历史</a>
     <a href="metronome.html">节拍器</a>
     <a href="settings.html" class="active">设置</a>
+    <a href="account.html">账号</a>
   </div>
 </nav>
 
@@ -50,14 +62,11 @@
     </div>
 
     <div class="setting-row">
-      <div class="label">动画<small>呼吸、数字回弹、切页微抖</small></div>
+      <div class="label">动画<small>全部动效的总开关：关掉就瞬间切换，岛也一步到位</small></div>
       <div class="ctrl"><div class="sw" id="sw-anim"></div></div>
     </div>
 
-    <div class="setting-row">
-      <div class="label">性能模式<small>关掉大面积模糊，老机器不卡</small></div>
-      <div class="ctrl"><div class="sw" id="sw-perf"></div></div>
-    </div>
+
   </div>
 
   <div class="card fold" id="ai-card" style="margin-top:16px">
@@ -102,9 +111,9 @@
     </div>
   </div>
 
-  <div class="card">
-    <div class="card-head"><h2>主题与兑换码</h2><span class="hint">只换配色，功能不锁</span></div>
-    <div class="row">
+  <div class="card" id="theme-card">
+    <div class="card-head"><h2>主题与兑换码</h2><span class="hint" id="theme-card-hint">只换配色，功能不锁</span></div>
+    <div class="row" id="redeem-row">
       <input type="text" id="code" placeholder="兑换码，形如 ABCD-EFGH-23" style="flex:1">
       <button class="btn-primary fixed" id="redeem" style="flex:0 0 auto">兑换</button>
     </div>
@@ -129,14 +138,20 @@
 
     <p class="sponsor-note" id="sponsor-note"></p>
   </div>
+
+  <div class="card">
+    <div class="card-head" style="margin-bottom:0"><h2>更新说明</h2><button class="btn-ghost rel-replay" id="btn-release" type="button">查看更新</button></div>
+  </div>
 </div>
 
 <footer class="foot">MaestroCore · 兑换码只解锁主题色，识别、讲解、节拍器全部免费</footer>
 
 <script src="assets/metronome.js"></script>
+<script src="assets/auth-guard.js"></script>
 <script src="assets/island.js"></script>
 <script src="assets/app.js"></script>
 <script src="assets/direct_ai.js"></script>
 <script src="assets/settings.js"></script>
+<script src="assets/release.js"></script>
 </body>
 </html>
