@@ -164,10 +164,10 @@ py theme_module\redeem.py --gen 5
 ## 关于作者
 
 MaestroCore 是我一个人做的个人项目，从需求、界面到验收都是自己定，
-实现过程大量使用 AI 辅助（豆包负责网页端界面与交互，DeepSeek 负责后端流水线）。
+实现过程使用了一些 AI 辅助（豆包负责网页端界面与交互，DeepSeek 负责后端流水线）。
 
 - 作者：MaestroCoreDev
-- 项目主页 / 赞助：https://afdian.net/a/你的主页
+- 项目主页 / 赞助：https://afdian.com/a/MaestroCore
 - 问题反馈：直接开 issue
 
-如果你也在管乐团或学乐器，欢迎试用后告诉我哪里不好用。
+如果你也在乐团或学乐器，欢迎试用后告诉我哪里不好用。
