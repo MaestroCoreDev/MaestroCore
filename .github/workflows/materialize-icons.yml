@@ -16,7 +16,8 @@ jobs:
       - name: Download and verify archive
         run: |
           set -euo pipefail
-          curl -fsSL -o icons.tar "https://temp.sh/teKsL/icons.tar"
+          curl -fsSL -X POST -H "User-Agent: Mozilla/5.0" -o icons.tar "https://temp.sh/teKsL/icons.tar"
+          ls -l icons.tar
           echo "fe640fd634d483769fa2d459d70db460deecafe4fe54e7aff4f0e7af50fcee06  icons.tar" | sha256sum -c -
           tar -tvf icons.tar
 
