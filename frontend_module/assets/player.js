@@ -51,6 +51,13 @@
        每拍都对一次，三处（岛 / 大数字 / 设置）不会再各说各话。 */
     MC.metro = metro;   // 设置卡片要用它来解析变拍表
 
+    /* 先把自己记着的速度/拍号灌进引擎，再做后面的初始化。
+       顺序很关键：createMetronome() 默认是 100 BPM，如果等下面 applyMeterSettings()
+       里的 syncIsland() 先跑，它就会把引擎的 100 写回岛，把你在别的页面调的 182 顶掉。 */
+    metro.setBpm(island.getBpm());
+    metro.setMeter(island.getMeter());
+    nowBpm.textContent = metro.state.bpm;
+
     function applyMeterSettings() {
       const text = localStorage.getItem("mc.meterMap") || "";
       metro.setMeterMap(metro.parseMeterMap(text));
@@ -117,7 +124,9 @@
     applyMeterSettings();
 
     function syncIsland() {
-      if (island.getBpm() !== metro.state.bpm) island.setBpm(metro.state.bpm, true);
+      /* 只有真的在播（跟着谱面换段）时，引擎才反过来写岛上的数字。
+         没在播的时候岛是权威：它是用户在别的页面调的那个值，别拿引擎去覆盖它。 */
+      if (metro.state.running && island.getBpm() !== metro.state.bpm) island.setBpm(metro.state.bpm, true);
       const meterText = metro.state.beats + "/" + metro.state.beatType;
       if (island.getMeter() !== meterText) island.setMeter(meterText, true);
       nowBpm.textContent = metro.state.bpm;
@@ -141,9 +150,6 @@
     metro.state.accentSound = S.accentSound;
     metro.state.weakSound = S.weakSound;
     metro.setVolume(S.volume);
-    metro.setBpm(island.getBpm());
-    metro.setMeter(island.getMeter());
-    nowBpm.textContent = metro.state.bpm;      // 页面上的大数字别写死 100
     metro.state.follow = followBox.checked = localStorage.getItem("mc.follow") === "on";
 
     // 从识别页跳过来时带的 ?follow=1 / ?follow=0 优先
@@ -301,8 +307,10 @@
       const plan = metro.planFromPayload(p);
       if (!plan.length) return;
       rawPlan = plan.slice();
-      metro.loadPlan(plan, { follow: followBox.checked });
       title = (p.summary || {}).title || "";
+      /* 铅笔改过的速度优先：按曲名 + 起始小节覆盖回来，节拍器就按你改的走 */
+      plan.forEach((s) => { if (MC.bpmAt) s.bpm = MC.bpmAt(title, s.start_measure, s.bpm); });
+      metro.loadPlan(plan, { follow: followBox.checked });
       planChip.textContent = plan.length + " 段 · " + (title || "未命名");
       planChip.classList.add("ok");
       planList.innerHTML = plan.map((s, i) => `
@@ -312,28 +320,75 @@
           <span style="color:var(--mc-text-muted)">${s.beats}/${s.beat_type}</span>
         </div>`).join("");
       hl = null;                     // 列表重排了，滑块跟着重做
-      // 点某一段 → 从这一拍开始
+      // 每段右下角一支小铅笔：改速度 / 改拍号，改完马上生效
+      if (MC.mountPen) {
+        planList.querySelectorAll(".plan-line").forEach((line) => {
+          const i = Number(line.dataset.i);
+          const seg = metro.state.plan[i] || plan[i];
+          if (!seg) return;
+          MC.mountPen({
+            row: line,
+            title: title,
+            start: seg.start_measure,
+            end: seg.end_measure,
+            bpm: seg.bpm,
+            beats: seg.beats,
+            beatType: seg.beat_type,
+            onSaved: function () {
+              const bpm = MC.bpmAt(title, seg.start_measure, seg.bpm);
+              seg.bpm = bpm;
+              line.children[1].innerHTML = "<b>" + bpm + " BPM</b>";
+              const m = meterAt(Number(seg.start_measure)) || { beats: seg.beats, beatType: seg.beat_type };
+              line.children[2].textContent = m.beats + "/" + m.beatType;
+              const now = metro.state.plan[metro.state.planIndex];
+              if (now && Number(now.start_measure) === Number(seg.start_measure)) {
+                metro.setBpm(bpm);
+                island.setBpm(bpm, true);
+                island.setMeter(m.beats + "/" + m.beatType, true);
+                metro.setMeter(m.beats + "/" + m.beatType);
+              }
+            },
+          });
+        });
+      }
+      // 点某一段 → 从这一段起步（正在播就先停下，按新起点重来）
+      function applySegmentView(i) {
+        const seg = metro.state.plan[i] || plan[i];
+        if (!seg) return;
+        metro.state.follow = true;
+        followBox.checked = true;
+        metro.state.planIndex = i;
+        metro.state.measure = Number(seg.start_measure) || 1;
+        metro.state.beatInBar = 0;
+        metro.setBpm(seg.bpm);
+        island.setBpm(seg.bpm, true);
+        island.setMeter(seg.beats + "/" + seg.beat_type, true);
+        metro.setMeter(seg.beats + "/" + seg.beat_type);
+        const mmAt = meterAt(Number(seg.start_measure));
+        if (mmAt) {
+          metro.setMeter(mmAt.beats + "/" + mmAt.beatType);
+          island.setMeter(mmAt.beats + "/" + mmAt.beatType, true);
+        }
+        highlightPlan(i);
+        /* 三处必须同一口径：大数字、岛、段信息都写这一段的速度 */
+        nowBpm.textContent = seg.bpm;
+        nowMeasure.textContent = "第 " + (Number(seg.start_measure) || 1) + " 小节起";
+        segInfo.textContent = "第 " + (i + 1) + "/" + metro.state.plan.length + " 段 · "
+          + seg.bpm + " BPM · " + (seg.start_measure || 1) + "–" + (seg.end_measure || seg.start_measure) + " 小节";
+        drawDots(seg.beats, 0, false);
+      }
+
       planList.querySelectorAll(".plan-line").forEach((line) => {
         line.style.cursor = "pointer";
         line.onclick = () => {
           const i = Number(line.dataset.i);
-          const seg = metro.state.plan[i] || plan[i];
-          metro.state.follow = true;
-          followBox.checked = true;
-          metro.state.planIndex = i;
-          metro.state.measure = Number(seg.start_measure) || 1;
-          metro.state.beatInBar = 0;
-          metro.setBpm(seg.bpm);
-          island.setBpm(seg.bpm, true);
-          island.setMeter(seg.beats + "/" + seg.beat_type, true);
-          metro.setMeter(seg.beats + "/" + seg.beat_type);
-          const mmAt = meterAt(Number(seg.start_measure));
-          if (mmAt) {
-            metro.setMeter(mmAt.beats + "/" + mmAt.beatType);
-            island.setMeter(mmAt.beats + "/" + mmAt.beatType, true);
+          if (metro.state.running && !metro.state.paused) {
+            metro.stop();
+            metro.state.running = false;
+            syncButton();
+            island.setRunning(false);
           }
-          highlightPlan(i);
-          segInfo.textContent = "第 " + (i + 1) + "/" + metro.state.plan.length + " 段 · " + seg.bpm + " BPM";
+          applySegmentView(i);
         };
       });
       drawDots(plan[0].beats, 0, false);
@@ -343,6 +398,8 @@
       applyMeterSettings();          // 手填的变拍表/延长，读进来就生效
       refreshPlanMeters();
       renderStructure(lastStructure);
+      /* 跟随模式下进页面就把视图对齐到第 1 段，别让大数字和下面那行各说各的 */
+      if (metro.state.follow && metro.state.plan.length) applySegmentView(0);
     }).catch(() => {});
 
     /* ---------------- 从谱面文字里捞速度标记 ---------------- */
@@ -405,16 +462,11 @@
         });
         if (metro.state.follow) {
           const cur = metro.state.plan[metro.state.planIndex] || rawPlan[0];
-          /* 进页面时别拿第一段速度顶掉用户在别的页面调好的速度：
-             只有当这一轮已经在跑（真的在跟随播放），才按当前段刷新速度。 */
-          if (metro.state.running) {
-            metro.setBpm(cur.bpm);
-            island.setBpm(cur.bpm, true);
-            nowBpm.textContent = cur.bpm;
-          } else {
-            metro.setBpm(island.getBpm());
-            nowBpm.textContent = metro.state.bpm;
-          }
+          /* 跟随模式下，不管在不在播，速度都由当前段说了算：
+             以前没播就听岛的，结果大数字 58、下面写 72，两个速度同框。 */
+          metro.setBpm(cur.bpm);
+          island.setBpm(cur.bpm, true);
+          nowBpm.textContent = cur.bpm;
         } else {
           metro.setBpm(island.getBpm());
           nowBpm.textContent = metro.state.bpm;
@@ -444,7 +496,8 @@
         island.setBpm(cur.bpm, true);
         nowBpm.textContent = cur.bpm;
       } else {
-        // 自由练习：速度是岛（也就是你手动设的）说了算，别用方案里的第一段覆盖
+        // 不跟随时速度一律听岛的（用户在别的页面调的那个值），
+        // 不然进/出节拍器这一下就会被方案第一段顶掉
         metro.setBpm(island.getBpm());
         nowBpm.textContent = island.getBpm();
       }

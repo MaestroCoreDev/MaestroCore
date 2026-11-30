@@ -82,13 +82,29 @@ USER_TEMPLATE = """这是一份乐谱的机器识别摘要，请据此制定练�
 6. 中文作答，句子短，能直接照着练。"""
 
 
-def _instrument_note(instrument):
+def _instrument_note(instrument, role=None):
     name = (instrument or "").strip()
-    if not name:
+    role = (role or "").strip()
+    if not name and not role:
         return "未指定乐器，按谱面声部通用讲解"
+    head = f"{name}演奏者" if name else "演奏者"
+    if role == "伴奏":
+        describe = (
+            "这是一次伴奏（不是独奏）。请按伴奏的角度讲："
+            "怎么跟主旋律对上拍子、进出点落在哪一小节、音量与音色怎么跟随，"
+            "哪些段落只是铺垫、哪些地方要托住旋律，别把伴奏段说成 SOLO"
+        )
+    elif role == "独奏":
+        describe = (
+            "这是一次独奏。请按独奏的角度讲："
+            "把旋律线、乐句呼吸、强弱的开口收口讲清楚，独奏段按 SOLO 处理"
+        )
+    else:
+        describe = "按谱面声部实际角色讲解"
+    if not name:
+        return describe
     return (
-        f"{name}演奏者。请站在{name}声部角度讲解："
-        f"标出{name}的独奏段、重要旋律段、与乐队/钢琴配合的关键点，"
+        f"{head}（{role}）。{describe}，"
         f"技巧提示用{name}的说法（气息、把位、音准、音色）"
     )
 
@@ -166,13 +182,13 @@ def _try_repair_json(text):
         return None
 
 
-def ask_with_provider(provider, summary, instrument=None, score_text=None):
+def ask_with_provider(provider, summary, instrument=None, score_text=None, role=None):
     """选通道 -> 拼提示词 -> 拿回答 -> 尽力解析 JSON（截断会自动重试一次）。"""
     text_lines = [t["text"] for t in (score_text or [])]
     user = USER_TEMPLATE.format(
         summary=json.dumps(build_summary_payload(summary), ensure_ascii=False),
         total_measures=summary["total_measures"],
-        instrument_note=_instrument_note(instrument),
+        instrument_note=_instrument_note(instrument, role),
         score_text=" / ".join(text_lines) if text_lines else "（没读到文字）",
     )
 
@@ -297,12 +313,14 @@ def _tempo_from_layout(page_paths):
 
 def analyze_music_with_ai(xml_path=None, model_name="doubao", save=True,
                           tempo_spec=None, image_path=None, instrument=None,
-                          image_paths=None):
+                          image_paths=None, title=None, role=None):
     """Homr 出了 XML 就能直接跑。返回 {source_file, summary, ai}。
 
     tempo_spec：人工指定速度，格式 "1:96,13:120"，优先级最高；
     image_path：给了就自动 OCR 谱面上的速度标记（Largo ♩=96 这类），不用手填；
     instrument：演奏乐器（如 长号）。乐队总谱会按这个声部讲独奏段和重点。
+    title：人工填的曲名，填了就压过谱面推断（历史记录也按它命名）；
+    role：独奏 / 伴奏，决定 AI 站在什么角度讲这段谱。
     """
     provider = (model_name or "doubao").lower()
     print("\n>>> [模块 3] AI 谱面讲解引擎")
@@ -324,6 +342,13 @@ def analyze_music_with_ai(xml_path=None, model_name="doubao", save=True,
     except Exception as exc:
         print(f"[中断] MusicXML 解析失败：{exc}")
         return None
+
+    # 人工填的曲名最可靠：谱面 OCR/推断经常把标题认成乱码（比如单个字母）
+    manual_title = (title or "").strip()
+    if manual_title:
+        summary["title"] = manual_title
+        summary["title_source"] = "manual"
+        print(f"    [曲名] 用人工填的：{manual_title}")
 
     # 本次运行的副产物（放大图、页眉裁剪、OCR 原文）统一进 temp_debug
     debug_owner = False
@@ -409,7 +434,7 @@ def analyze_music_with_ai(xml_path=None, model_name="doubao", save=True,
         from progress import Ticker
         with Ticker("正在思考", "已思考"):
             result, _raw = ask_with_provider(provider, summary, instrument=instrument,
-                                             score_text=score_text)
+                                             score_text=score_text, role=role)
     except RuntimeError as exc:
         print(f"[中断] {exc}")
         if debug_owner and debug_store:
@@ -446,6 +471,7 @@ def analyze_music_with_ai(xml_path=None, model_name="doubao", save=True,
         "source_file": os.path.basename(xml_path),
         "provider": provider,
         "instrument": instrument or "",
+        "role": role or "",
         "score_text": [t["text"] for t in (score_text or [])],
         "summary": summary,
         "ai": result,

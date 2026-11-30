@@ -11,6 +11,8 @@
     { key: "暮紫", label: "暮紫", accent: "#7A67D8" },
     { key: "霁蓝", label: "霁蓝", accent: "#3C87C9" },
     { key: "赤陶", label: "赤陶", accent: "#C15E43" },
+    // 最高级隐藏主题：只有管理员 / 拿到 Bug 猎人码的人才会在列表里看到它
+    { key: "流光", label: "流光溢彩", accent: "linear-gradient(135deg,#ff9d6e,#ffd76e,#7ef0c0,#7ac8ff,#b48cff,#ff8ad4)" },
   ];
 
   function bindSwitch(id, value, onChange) {
@@ -43,18 +45,41 @@
     const host = document.getElementById("theme-list");
     if (!host) return;
     host.innerHTML = "";
-    const unlocked = !!MC.themeUnlocked;
     const cur = MC.themeName || "默认";
-    THEMES.forEach((t) => {
+    const ready = !!MC.themeReady;
+    const allowed = Array.isArray(MC.themeList) && MC.themeList.length ? MC.themeList : null;
+    /* 还没从服务器拿到权限之前，先只留「默认」，
+       不然会先整套画一遍再改锁，闪一下 */
+    const list = ready ? THEMES : THEMES.filter((t) => t.key === "默认");
+
+    /* 判断这一套能不能用：默认永远能用；管理员全能用；
+       其余看服务器给的清单（普通号只给「默认」+ 自己兑换过的）；
+       流光还要额外看 aura 权限 */
+    const canUse = (key) => {
+      if (key === "默认") return true;
+      if (MC.themeAdmin) return true;
+      if (key === "流光") return !!MC.themeAura || !!(allowed && allowed.indexOf("流光") >= 0);
+      return !!(allowed && allowed.indexOf(key) >= 0);
+    };
+
+    list.forEach((t) => {
       const item = document.createElement("div");
-      item.className = "theme-item" + (t.key === cur ? " on" : "");
-      item.innerHTML = `<span class="swatch" style="background:${t.accent}"></span><span>${t.label}</span>`;
-      const locked = t.key !== "默认" && !unlocked;
-      if (locked) item.style.opacity = ".5";
-      item.title = locked ? "需要用兑换码解锁" : "点一下切换";
+      const usable = canUse(t.key);
+      item.className = "theme-item" + (t.key === cur ? " on" : "") + (usable ? "" : " lock");
+      item.innerHTML =
+        `<span class="swatch" style="background:${t.accent}"></span>` +
+        `<span>${t.label}</span>` +
+        (usable ? "" : `<span class="theme-lock-tag">${t.key === "流光" ? "报 Bug 换码解锁" : "兑换码解锁"}</span>`);
+      item.title = usable ? "点一下切换" : (t.key === "流光" ? "报 Bug 换专属码，兑换后解锁" : "隐藏配色，用兑换码解锁");
+
       item.onclick = async () => {
-        if (locked) {
-          document.getElementById("redeem-msg").textContent = "这个主题还没解锁，先兑换。";
+        if (!usable) {
+          const msg = document.getElementById("redeem-msg");
+          if (!msg) return;
+          msg.textContent = t.key === "流光"
+            ? "流光溢彩要专属码：去 GitHub Issue 或爱发电私信报 Bug，确认修复后我会私下发你。"
+            : "这 5 套隐藏配色要爱发电兑换码：在爱发电支持 MaestroCore 后私信拿码，在这里兑换就能用。";
+          msg.style.color = "var(--mc-text-muted)";
           return;
         }
         try {
@@ -78,10 +103,6 @@
     });
   }
 
-  function applyPerf(on) {
-    localStorage.setItem("mc.perf", on ? "low" : "");
-    document.documentElement.setAttribute("data-perf", on ? "low" : "high");
-  }
 
   function bindAi() {
     if (!MC.aiConfig) return;
@@ -240,7 +261,7 @@
           : "在爱发电支持过 MaestroCore 的人";
       }
       if (note) {
-        note.innerHTML = "只放名字，不放金额；不想上榜的跟我说一声就撤掉。";
+        note.innerHTML = "只放名字；不想上榜的跟我说一声就撤掉。";
       }
       render();
     };
@@ -253,17 +274,13 @@
     if (glassHost) {
       selectButtons(glassHost,
         [["frosted", "毛玻璃"], ["liquid", "液态玻璃"], ["none", "不用玻璃"]],
-        MC.island ? MC.island.getGlass() : "frosted",
+        MC.island ? MC.island.getGlass() : "liquid",
         (v) => MC.island && MC.island.setGlass(v));
     }
 
     bindSwitch("sw-anim", MC.island ? MC.island.getAnim() : true,
       (v) => MC.island && MC.island.setAnim(v));
 
-    // 性能模式：状态存在本机，进页面时先套上，免得白闪一下
-    const perfOn = localStorage.getItem("mc.perf") === "low";
-    applyPerf(perfOn);
-    bindSwitch("sw-perf", perfOn, applyPerf);
 
     bindAi();
 
@@ -273,7 +290,14 @@
     // 主题解锁状态是异步拿的，拿到之后必须重画一遍，
     // 否则第一次渲染时 MC.themeUnlocked 还是 undefined，五套主题会被当成上锁
     if (MC.applyTheme) {
-      MC.applyTheme().then(() => renderThemes()).catch(() => {});
+      MC.applyTheme().then(() => {
+        // 普通账号只有默认配色；想要隐藏主题 → 用爱发电兑换码解锁（这里保留兑换框）
+        const hint = document.getElementById("theme-card-hint");
+        if (hint && !MC.themeAdmin && !MC.themeUnlocked) {
+          hint.textContent = "隐藏主题：管理员默认可用，其他人用爱发电兑换码解锁";
+        }
+        renderThemes();
+      }).catch(() => {});
     }
 
     const btn = document.getElementById("redeem");

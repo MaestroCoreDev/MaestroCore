@@ -39,3 +39,20 @@ test.png
 
 frontend_module/_offline/
 theme_module/.founder
+
+# 访问口令（别提交）
+api_server/access_key.txt
+
+# 每个会话的结果快照
+results/
+var/sessions.json
+
+# 账号与验证码（本地文件，绝不进仓库）
+var/
+var/users.json
+var/accounts.json
+var/codes.json
+var/sms.json
+var/mail.json
+*.env
+.env

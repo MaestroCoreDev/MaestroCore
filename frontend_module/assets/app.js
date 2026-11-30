@@ -26,7 +26,9 @@
     if (!resp.ok) {
       let detail = "";
       try { detail = (await resp.json()).error || ""; } catch (_) { /* ignore */ }
-      throw new Error(detail || ("接口返回 " + resp.status));
+      const err = new Error(detail || ("接口返回 " + resp.status));
+      err.status = resp.status;      // 409 要在上传流程里单独处理（等上一单收尾再自动重试）
+      throw err;
     }
     return resp.json();
   }
@@ -49,6 +51,9 @@
         else document.documentElement.setAttribute("data-theme", name);
         MC.themeName = name;
         MC.themeUnlocked = !!P.unlocked;
+        MC.themeAdmin = true;   // 离线预览按管理员渲染，方便看全套配色
+        MC.themeList = null;
+        MC.themeReady = true;
         return;
       }
       const t = await MC.get("/api/theme");
@@ -57,6 +62,10 @@
       else document.documentElement.setAttribute("data-theme", name);
       MC.themeName = name;
       MC.themeUnlocked = !!t.unlocked;
+      MC.themeList = Array.isArray(t.themes) ? t.themes : null;
+      MC.themeAdmin = !!t.admin;
+      MC.themeAura = !!t.aura;
+      MC.themeReady = true;
     } catch (_) { /* 服务没开就先按默认配色渲染 */ }
   };
 
@@ -113,11 +122,18 @@
       </div>`).join("") || '<div class="empty">没有标出难点</div>';
 
     const plan = ai.metronome_plan || [];
-    const planHtml = plan.map((p) => `
-      <div class="measure-line">
+    /* 用户用铅笔改过的速度 / 拍号优先：识别错了也能一眼掰回来 */
+    const planHtml = plan.map((p, i) => {
+      const bpm = MC.bpmAt ? MC.bpmAt(s.title, p.start_measure, p.bpm) : p.bpm;
+      const m = MC.meterAt ? MC.meterAt(p.start_measure) : null;
+      const beats = m ? m.beats : p.beats;
+      const bt = m ? m.beatType : p.beat_type;
+      return `
+      <div class="measure-line plan-row" data-i="${i}" data-start="${p.start_measure}">
         <span class="m">${p.start_measure}–${p.end_measure}</span>
-        <span>${p.bpm} BPM　${p.beats}/${p.beat_type}</span>
-      </div>`).join("") || '<div class="empty">没有节拍器分段</div>';
+        <span>${bpm} BPM　${beats}/${bt}</span>
+      </div>`;
+    }).join("") || '<div class="empty">没有节拍器分段</div>';
 
     host.innerHTML = `
       <div class="card">
@@ -169,6 +185,29 @@
       </div>
     `;
 
+    // 每段右下角挂一支小铅笔：改速度 / 改拍号，改完立刻写回这一行
+    if (MC.mountPen) {
+      host.querySelectorAll(".plan-row").forEach((row) => {
+        const seg = plan[Number(row.dataset.i)];
+        if (!seg) return;
+        MC.mountPen({
+          row: row,
+          title: s.title,
+          start: seg.start_measure,
+          end: seg.end_measure,
+          bpm: MC.bpmAt ? MC.bpmAt(s.title, seg.start_measure, seg.bpm) : seg.bpm,
+          beats: seg.beats,
+          beatType: seg.beat_type,
+          onSaved: function () {
+            const bpm = MC.bpmAt(s.title, seg.start_measure, seg.bpm);
+            const m = MC.meterAt(seg.start_measure) || { beats: seg.beats, beatType: seg.beat_type };
+            const span = row.querySelectorAll("span")[1];
+            if (span) span.textContent = bpm + " BPM　" + m.beats + "/" + m.beatType;
+          },
+        });
+      });
+    }
+
     // AI 现场讲解：浏览器直接打模型，流式出字；没填 Key 就提示去设置
     const aiBtn = host.querySelector("#ai-live-btn");
     const aiOut = host.querySelector("#ai-live-out");
@@ -204,9 +243,83 @@
     const fileInput = el("file");
     const list = el("files");
     const runBtn = el("run");
-    const logBox = el("log");
     const status = el("status");
     if (window.MC_PREVIEW) runBtn.textContent = "用桌面助手识别";
+
+    /* 大模型下拉：豆包 / DeepSeek；点开是从上往下推 + 淡入 */
+    const MODEL_LABEL = { doubao: "豆包", deepseek: "DeepSeek" };
+    let provider = "doubao";
+    try {
+      provider = (MC.aiConfig && MC.aiConfig().provider) || localStorage.getItem("mc.provider") || "doubao";
+    } catch (_) { provider = localStorage.getItem("mc.provider") || "doubao"; }
+    if (!MODEL_LABEL[provider]) provider = "doubao";
+
+    const modelPick = el("model-pick");
+    const modelBtn = el("model-btn");
+    const modelText = el("model-text");
+    const modelMenu = el("model-menu");
+
+    function paintModel() {
+      if (modelText) modelText.textContent = MODEL_LABEL[provider] || "豆包";
+      if (modelMenu) {
+        modelMenu.querySelectorAll(".model-opt").forEach((o) => {
+          o.classList.toggle("on", o.dataset.provider === provider);
+        });
+      }
+    }
+    function setModelMenu(open) {
+      if (!modelMenu || !modelBtn) return;
+      if (open) {
+        /* 卡片是玻璃面板，带 backdrop-filter，会把自己的子元素裁掉、还会叠在下一张卡片下面。
+           所以菜单展开时挂到 body 上、用 fixed 定位贴住按钮，才能真的浮在最上面。 */
+        if (modelMenu.parentElement !== document.body) document.body.appendChild(modelMenu);
+        const r = modelBtn.getBoundingClientRect();
+        modelMenu.style.position = "fixed";
+        modelMenu.style.left = r.left + "px";
+        modelMenu.style.top = (r.bottom + 6) + "px";
+        modelMenu.style.minWidth = Math.max(r.width, 116) + "px";
+        modelMenu.style.zIndex = "9999";
+      }
+      modelMenu.classList.toggle("open", open);
+      modelBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+
+    if (modelBtn) {
+      paintModel();
+      modelBtn.onclick = (e) => {
+        e.stopPropagation();
+        setModelMenu(!modelMenu.classList.contains("open"));
+      };
+      modelMenu.querySelectorAll(".model-opt").forEach((opt) => {
+        opt.onclick = (e) => {
+          e.stopPropagation();
+          provider = opt.dataset.provider || "doubao";
+          localStorage.setItem("mc.provider", provider);
+          try { if (MC.aiSaveConfig) MC.aiSaveConfig({ provider, model: "" }); } catch (_) { /* 离线也要能选 */ }
+          paintModel();
+          setModelMenu(false);
+        };
+      });
+      document.addEventListener("click", () => setModelMenu(false));
+      document.addEventListener("keydown", (e) => { if (e.key === "Escape") setModelMenu(false); });
+      window.addEventListener("scroll", () => setModelMenu(false), { passive: true });
+      window.addEventListener("resize", () => setModelMenu(false));
+    }
+
+    /* 演奏形式：独奏 / 伴奏，默认独奏 */
+    let role = "独奏";
+    const roleSeg = el("role-seg");
+    if (roleSeg) {
+      roleSeg.querySelectorAll(".role-btn").forEach((b) => {
+        b.onclick = () => {
+          role = b.dataset.role || "独奏";
+          roleSeg.querySelectorAll(".role-btn").forEach((x) => {
+            x.classList.toggle("on", x === b);
+            x.setAttribute("aria-pressed", x === b ? "true" : "false");
+          });
+        };
+      });
+    }
 
     function renderFiles() {
       list.innerHTML = picked.map((f, i) => `
@@ -250,49 +363,106 @@
     drop.addEventListener("drop", (e) => addFiles(e.dataTransfer.files));
 
     async function toBase64(file) {
-      const buf = await file.arrayBuffer();
-      let bin = "";
-      const bytes = new Uint8Array(buf);
-      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-      return btoa(bin);
+      // FileReader 一次性转 base64；以前逐字节拼字符串，5 MB 的照片会卡住主线程一两秒
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(reader.error || new Error("读取图片失败"));
+        reader.readAsDataURL(file);
+      });
+      return dataUrl.split(",", 2)[1] || "";
+    }
+
+    // 手机原图动辄 4～8 MB，走远端隧道上传要等很久；先在本地缩到长边 2000
+    // （矫正那边本来就压到 2400，识别精度不掉）。失败就退回原图，不影响能用。
+    async function shrinkForUpload(file, maxSide = 2000, quality = 0.86) {
+      if (!/^image\//.test(file.type)) return null;
+      const objectUrl = URL.createObjectURL(file);
+      try {
+        const img = await new Promise((resolve, reject) => {
+          const node = new Image();
+          node.onload = () => resolve(node);
+          node.onerror = () => reject(new Error("图片读不出来"));
+          node.src = objectUrl;
+        });
+        const w = img.naturalWidth, h = img.naturalHeight;
+        if (!w || !h) return null;
+        const longSide = Math.max(w, h);
+        if (longSide <= maxSide && file.size <= 1.2 * 1024 * 1024) return null;
+        const k = Math.min(1, maxSide / longSide);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(w * k));
+        canvas.height = Math.max(1, Math.round(h * k));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return null;
+        ctx.fillStyle = "#fff";                  // 透明 PNG 转 JPEG 会变黑，先垫白
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+        if (!blob || blob.size >= file.size) return null;
+        return blob;
+      } catch (_) {
+        return null;
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
     }
 
     runBtn.onclick = async function () {
       if (!picked.length) return;
       if (window.MC_PREVIEW) {
         // 离线预览没有服务：直接说清楚该去哪儿按
-        status.textContent = "离线页面不能跑识别";
-        logBox.style.display = "block";
-        logBox.textContent =
-          "要识别新谱子，双击桌面上的「识别谱面.bat」：选照片 → 开始识别 → 跑完会自动打开这个网页。\n" +
-          "这里看到的是上一次识别好的结果，看结果、进节拍器都正常。";
+        status.textContent =
+          "离线页面不能跑识别：双击桌面「识别谱子.bat」，选照片跑完会自动打开这个网页；" +
+          "这里看结果、进节拍器都正常。";
         return;
       }
       runBtn.disabled = true;
       status.textContent = "正在上传图片…";
-      logBox.style.display = "block";
-      logBox.textContent = "";
       const prog = el("progress");
       const progLabel = el("progress-label");
-      if (prog) { prog.hidden = false; progLabel.textContent = "正在上传图片…"; }
+      if (prog) {
+        prog.hidden = false;
+        progLabel.dataset.locked = "";
+        progLabel.textContent = "正在上传图片…";
+      }
       try {
         const images = [];
         for (const f of picked) {
-          images.push({ name: f.name, data: await toBase64(f) });
+          const small = await shrinkForUpload(f);
+          images.push({ name: f.name, data: await toBase64(small || f) });
         }
         const body = {
           images_data: images,
+          title: el("title") ? el("title").value.trim() : "",
           instrument: el("instrument").value.trim(),
+          role,
           tempo: el("tempo").value.trim(),
-          provider: (el("provider") && el("provider").value) || "doubao",
+          provider,
         };
-        const { job } = await MC.post("/api/analyze", body);
+        let job = null;
+        try {
+          ({ job } = await MC.post("/api/analyze", body));
+        } catch (err) {
+          // 409 = 上一单还在跑；但服务端有时候上一单明明已经收工、锁没放干净
+          if (!err || err.status !== 409) throw err;
+          status.textContent = "等上一份收尾…";
+          if (progLabel) progLabel.textContent = "等上一份收尾…";
+          for (let i = 0; i < 30; i++) {
+            await new Promise((r) => setTimeout(r, 1000));
+            try {
+              const h = await MC.get("/api/health");
+              if (h && !h.busy) break;
+            } catch (_) { /* 服务短暂抽风就接着等 */ }
+          }
+          ({ job } = await MC.post("/api/analyze", body));
+        }
         status.textContent = "识别中…（这一步可能要 1–3 分钟）";
         if (progLabel) progLabel.textContent = "谱面识别中…";
-        await waitJob(job, logBox, status, progLabel);
+        await waitJob(job, status, progLabel);
       } catch (err) {
         status.textContent = "出错了：" + err.message;
-        if (progLabel) progLabel.textContent = "出错了：" + err.message;
+        if (progLabel) { progLabel.dataset.locked = "1"; progLabel.textContent = "出错了：" + err.message; }
       } finally {
         runBtn.disabled = false;
         if (prog) setTimeout(() => { prog.hidden = true; }, 600);
@@ -304,55 +474,296 @@
     renderFiles();
   };
 
-  async function waitJob(jobId, logBox, status, progLabel) {
-    while (true) {
+  async function waitJob(jobId, status, progLabel) {
+    /* 进度：彩虹条从左往右长，走到 100% 正好结束；条右边跟着百分数和秒数 */
+    const pctEl = el("progress-pct");
+    const timeEl = el("progress-time");
+    const barEl = document.querySelector("#progress .rainbow-bar");
+    let stage = 0, stageAt = Date.now(), lastPct = 0;
+    const CREEP = { 0: [0, 12], 1: [12, 32], 2: [32, 86], 3: [86, 99] };
+    const setPct = (v) => {
+      lastPct = Math.min(100, Math.max(lastPct, v));
+      if (pctEl) pctEl.textContent = Math.round(lastPct) + "%";
+      if (barEl) barEl.style.width = lastPct + "%";
+    };
+    const detectStage = (text) => {
+      const hits = Array.from(text.matchAll(/\[模块\s*(\d)\s*\/3/g));
+      if (!hits.length) return;
+      const s = Number(hits[hits.length - 1][1]);
+      if (s > stage) { stage = s; stageAt = Date.now(); }
+    };
+    const t0 = Date.now();
+    if (timeEl) timeEl.textContent = "已 0 秒";
+    const timer = setInterval(() => {
+      const sec = Math.round((Date.now() - t0) / 1000);
+      if (timeEl && timeEl.dataset.locked !== "1") timeEl.textContent = `已 ${sec} 秒`;
+      if (lastPct < 99) {
+        const [lo, hi] = CREEP[stage] || CREEP[3];
+        const dt = (Date.now() - stageAt) / 1000;
+        const tau = stage === 2 ? 170 : stage === 1 ? 45 : 55;
+        setPct(hi - (hi - lo) * Math.exp(-dt / tau));
+      }
+    }, 1000);
+    try {
+      while (true) {
       await new Promise((r) => setTimeout(r, 1200));
       const job = await MC.get("/api/job/" + jobId);
-      if (job.log) {
-        logBox.textContent = job.log;
-        logBox.scrollTop = logBox.scrollHeight;
-        if (progLabel) {
-          const lines = job.log.trim().split("\n");
-          const last = (lines[lines.length - 1] || "").trim();
-          if (last) progLabel.textContent = last.length > 60 ? last.slice(-60) : last;
-        }
-      }
+      if (job.log) detectStage(job.log);
       if (job.status === "done") {
         status.textContent = "完成。";
+        setPct(100);
+        if (timeEl) { timeEl.dataset.locked = "1"; timeEl.textContent = `共 ${Math.round((Date.now() - t0) / 1000)} 秒`; }
+        if (progLabel) { progLabel.dataset.locked = "1"; progLabel.textContent = "完成"; }
         MC.renderResult(job.result, el("result"));
         return;
       }
       if (job.status === "error") {
         status.textContent = "失败：" + (job.error || "未知错误");
-        if (progLabel) progLabel.textContent = "失败：" + (job.error || "未知错误");
+        if (timeEl) timeEl.dataset.locked = "1";
+        if (progLabel) { progLabel.dataset.locked = "1"; progLabel.textContent = "失败：" + (job.error || "未知错误"); }
         return;
       }
+      }
+    } finally {
+      if (timer) clearInterval(timer);
     }
   }
 
   /* ---------------- 历史页 ---------------- */
   MC.initHistory = function () {
     const host = el("history");
-    MC.get("/api/history").then((records) => {
+    const mask = el("mc-del");
+    const nameLine = el("mc-del-name");
+    const cancelBtn = el("mc-del-cancel");
+    const confirmBtn = el("mc-del-confirm");
+    let pending = null;
+    let lastFocus = null;
+    let busy = false;
+
+    const themeTag = window.MC_PREVIEW
+      ? "&t=" + encodeURIComponent(MC.themeName || "默认")
+      : "";
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const reduceMotion = window.matchMedia
+      && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const TRASH_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M3.5 6.5h17"/><path d="M9 6.5V4.8c0-.7.6-1.3 1.3-1.3h3.4c.7 0 1.3.6 1.3 1.3v1.7"/>
+      <path d="M6.3 6.5l.8 12.3c.1 1.3 1.1 2.2 2.4 2.2h5c1.3 0 2.3-.9 2.4-2.2l.8-12.3"/>
+      <path d="M10 10.2v6.4M14 10.2v6.4"/></svg>`;
+
+    function toast(msg) {
+      let box = document.querySelector(".mc-history-toast");
+      if (!box) {
+        box = document.createElement("div");
+        box.className = "mc-history-toast";
+        document.body.appendChild(box);
+      }
+      box.textContent = msg;
+      requestAnimationFrame(() => box.classList.add("show"));
+      clearTimeout(box._t);
+      box._t = setTimeout(() => box.classList.remove("show"), 2600);
+    }
+
+    function paint(records) {
       if (!records || !records.length) {
         host.innerHTML = '<div class="empty">还没有历史记录，先跑一次谱子。</div>';
         return;
       }
       records.sort((a, b) => (b.index || 0) - (a.index || 0));
-      const themeTag = window.MC_PREVIEW
-        ? "&t=" + encodeURIComponent(MC.themeName || "默认")
-        : "";
-      host.innerHTML = records.map((r) => `
-        <a class="item" style="display:block" href="record.html?no=${String(r.index).padStart(2, "0")}${themeTag}">
-          <div class="title">${String(r.index).padStart(2, "0")} · ${esc(r.title || "未命名乐曲")}
-            ${r.level ? `<span class="badge" style="margin-left:8px">${esc(r.level)}</span>` : ""}</div>
-          <div class="body">${r.measures || 0} 小节 · ${r.notes || 0} 音符 · ${esc(r.created_at || "")}
-            ${r.instrument ? " · " + esc(r.instrument) : ""}${r.provider ? " · " + esc(r.provider) : ""}</div>
-        </a>`).join("");
-    }).catch((err) => {
-      host.innerHTML = `<div class="empty">读取失败：${esc(err.message)}</div>`;
+      host.innerHTML = records.map((r) => {
+        const no = String(r.index).padStart(2, "0");
+        const title = r.title || "未命名乐曲";
+        return `
+        <div class="rec-row" data-no="${no}" data-title="${esc(title)}">
+          <a class="item rec-item" href="record.html?no=${no}${themeTag}">
+            <div class="title"><span class="rec-no">${no}</span> · ${esc(title)}
+              ${r.level ? `<span class="badge" style="margin-left:8px">${esc(r.level)}</span>` : ""}</div>
+            <div class="body">${r.measures || 0} 小节 · ${r.notes || 0} 音符 · ${esc(r.created_at || "")}
+              ${r.instrument ? " · " + esc(r.instrument) : ""}${r.provider ? " · " + esc(r.provider) : ""}</div>
+          </a>
+          <button class="rec-del" type="button" aria-label="删除 ${no} · ${esc(title)}"
+                  title="删除这条记录">${TRASH_SVG}</button>
+        </div>`;
+      }).join("");
+    }
+
+    function load() {
+      MC.get("/api/history").then(paint).catch((err) => {
+        host.innerHTML = `<div class="empty">读取失败：${esc(err.message)}</div>`;
+      });
+    }
+
+    function openDialog(row) {
+      if (!mask || busy) return;
+      pending = row;
+      lastFocus = document.activeElement;
+      if (nameLine) {
+        nameLine.textContent = `${row.dataset.no || "01"} · ${row.dataset.title || "未命名乐曲"}`;
+      }
+      // 不在 html/body 上改 overflow：手机上 body 本身才是滚动容器，
+      // 一改就会把滚动位置甩回 0，删最下面一条时动画直接看不见。
+      // 这里只让遮罩吃掉滚轮/滑动，页面原地不动。
+      mask.classList.add("open");
+      mask.setAttribute("aria-hidden", "false");
+      const card = mask.querySelector(".mc-del-card");
+      setTimeout(() => card && card.focus({ preventScroll: true }), 80);
+    }
+
+    function closeDialog(restoreFocus) {
+      if (!mask) return;
+      pending = null;
+      mask.classList.remove("open");
+      mask.setAttribute("aria-hidden", "true");
+      // 确认删除时这一行马上会被藏起来，别再把握焦还给它
+      if (restoreFocus !== false && lastFocus && lastFocus.focus) {
+        lastFocus.focus({ preventScroll: true });
+      }
+    }
+
+    function setRowNo(row, no) {
+      row.dataset.no = no;
+      const span = row.querySelector(".rec-no");
+      if (span) span.textContent = no;
+      const link = row.querySelector(".rec-item");
+      if (link) {
+        link.setAttribute("href", (link.getAttribute("href") || "").replace(/no=\d{1,4}/, "no=" + no));
+      }
+    }
+
+    function bounceNo(row, delay) {
+      if (reduceMotion) return;
+      const span = row.querySelector(".rec-no");
+      if (!span || !span.animate) return;
+      span.animate([
+        { transform: "translateY(9px) scale(.86)", opacity: 1 },
+        { transform: "translateY(-4px) scale(1.09)", opacity: 1, offset: .58 },
+        { transform: "translateY(0) scale(1)", opacity: 1 },
+      ], {
+        duration: 460,
+        delay,
+        easing: "cubic-bezier(.2,.9,.3,1.35)",
+        fill: "backwards",
+      });
+    }
+
+    async function runDelete(row) {
+      if (busy) return;
+      busy = true;
+      const delNo = row.dataset.no || "01";
+      const delTitle = row.dataset.title || "未命名乐曲";
+      // 双保险：万一某个浏览器关闭弹窗后还是把滚动甩回页首，
+      // 先把这一行拉回视口，保证用户能看到它消散。
+      try { row.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch (_) {}
+      const rows = Array.from(host.querySelectorAll(".rec-row"));
+      const first = new Map();
+      rows.forEach((r) => first.set(r, r.getBoundingClientRect()));
+
+      // 1) 先把整行（卡片 + 垃圾桶）克隆一份钉在原位置，只让它向中间收缩；
+      //    真身立刻退出布局，下面的行才有“空缺”可以 FLIP。
+      const r = row.getBoundingClientRect();
+      const ghost = row.cloneNode(true);
+      ghost.classList.add("rec-ghost");
+      ghost.querySelectorAll("a").forEach((a) => a.removeAttribute("href"));
+      ghost.style.left = r.left + "px";
+      ghost.style.top = r.top + "px";
+      ghost.style.width = r.width + "px";
+      ghost.style.height = r.height + "px";
+      document.body.appendChild(ghost);
+      // onfinish 在极少数后台标签页里可能不触发，兜一个定时器保证克隆体一定清掉
+      setTimeout(() => ghost.remove(), reduceMotion ? 80 : 860);
+      row.style.display = "none";
+      row.classList.add("is-deleting");
+
+      // 从两侧向中间收缩：时长和灵动岛收回对齐（695ms），先停 60ms 让人看清
+      const collapse = ghost.animate([
+        { clipPath: "inset(0 0 0 0)", opacity: 1, transform: "scaleX(1)" },
+        { clipPath: "inset(0 50% 0 50%)", opacity: .72, transform: "scaleX(.96)", offset: .72 },
+        { clipPath: "inset(0 50% 0 50%)", opacity: 0, transform: "scaleX(.9)" },
+      ], {
+        duration: reduceMotion ? 1 : 695,
+        delay: reduceMotion ? 0 : 60,
+        easing: "cubic-bezier(.38,.06,.2,1)",
+        fill: "forwards",
+      });
+      collapse.onfinish = () => ghost.remove();
+
+      // FLIP：隐藏这一行之后，剩下的行从旧位置滑到新位置
+      const remaining = rows.filter((x) => x !== row);
+      remaining.forEach((x, i) => {
+        const oldTop = first.get(x).top;
+        const newTop = x.getBoundingClientRect().top;
+        const dy = oldTop - newTop;
+        if (Math.abs(dy) > 1 && !reduceMotion) {
+          x.animate([
+            { transform: `translateY(${dy}px)` },
+            { transform: "translateY(0)" },
+          ], {
+            duration: 620,
+            easing: "cubic-bezier(.22,1.2,.36,1)",
+            fill: "backwards",
+          });
+        }
+        // 编号立刻换成新序号，再让数字向上弹一下
+        setRowNo(x, String(i + 1).padStart(2, "0"));
+        bounceNo(x, 100 + i * 36);
+      });
+      if (!remaining.length) {
+        host.innerHTML = '<div class="empty">还没有历史记录，先跑一次谱子。</div>';
+      }
+
+      // 等消散 + 回流播完，再落库删除
+      await sleep(reduceMotion ? 40 : 800);
+
+      if (window.MC_PREVIEW) {
+        row.remove();
+        busy = false;
+        toast("离线预览：动画是演示，正式服务里才会真删");
+        return;
+      }
+
+      try {
+        await MC.post("/api/history/delete", { no: delNo });
+        row.remove();
+        toast(`已删除 ${delNo} · ${delTitle}`);
+      } catch (err) {
+        toast("删除失败：" + (err.message || "服务没响应"));
+        load();                       // 后端没删成，按真实清单恢复
+      } finally {
+        busy = false;
+      }
+    }
+
+    if (mask) {
+      cancelBtn && (cancelBtn.onclick = closeDialog);
+      mask.addEventListener("click", (e) => {
+        if (e.target === mask) closeDialog();
+      });
+      // 遮罩打开期间不让滚轮/手指把底下的页面带走；不碰 overflow，滚动位置就不会丢
+      mask.addEventListener("wheel", (e) => e.preventDefault(), { passive: false });
+      mask.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
+      confirmBtn && (confirmBtn.onclick = () => {
+        if (!pending || busy) return;
+        const row = pending;
+        closeDialog(false);
+        runDelete(row);
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && mask.classList.contains("open")) closeDialog();
+      });
+    }
+
+    host.addEventListener("click", (e) => {
+      const btn = e.target.closest(".rec-del");
+      if (!btn) return;
+      const row = btn.closest(".rec-row");
+      if (row) openDialog(row);
     });
+
+    load();
   };
+
 
   /* ---------------- 单条记录页 ---------------- */
   MC.initRecord = function () {
@@ -384,13 +795,6 @@
   };
 
   MC.boot = function () {
-    // 性能模式先套上，避免进页面才关模糊导致闪一下
-    try {
-      document.documentElement.setAttribute(
-        "data-perf",
-        localStorage.getItem("mc.perf") === "low" ? "low" : "high"
-      );
-    } catch (e) {}
     MC.applyTheme();
     MC.renderVersion();
     bindPageLeave();

@@ -1,12 +1,14 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-glass="liquid" data-anim="on">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>MaestroCore · 节拍器</title>
 <link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="assets/base.css">
 <link rel="stylesheet" href="assets/island.css">
+<link rel="stylesheet" href="assets/aura.css">
+<link rel="stylesheet" href="assets/release.css">
 <style>
   .metro-stage { text-align: center; padding: 26px 20px 18px; }
   .metro-measure { font-size: 15px; color: var(--mc-text-muted); margin-bottom: 2px; }
@@ -37,6 +39,16 @@
   .plan-line:hover, .plan-line.cur { border-bottom-color: transparent; background: transparent; transform: none; box-shadow: none; }
   .plan-line .bars { font-family: Consolas, monospace; color: var(--mc-accent); min-width: 84px; }
 </style>
+<link rel="icon" href="assets/img/favicon.ico">
+<link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
+<meta name="theme-color" content="#f6f6f8">
+<meta property="og:site_name" content="MaestroCore">
+<meta property="og:image" content="https://MaestroCore.cn/assets/img/cover.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://MaestroCore.cn/assets/img/cover.png">
+<link rel="stylesheet" href="assets/mobile.css">
 </head>
 <body data-page="metronome">
 
@@ -47,6 +59,7 @@
     <a href="history.html">历史</a>
     <a href="metronome.html" class="active">节拍器</a>
     <a href="settings.html">设置</a>
+    <a href="account.html">账号</a>
   </div>
   <div class="nav-right"><span class="chip" id="plan-chip">没有方案</span></div>
 </nav>
@@ -120,7 +133,7 @@
     </div>
 
     <div class="setting-row">
-      <div class="label">总开关<small>关掉就只闪灯不响</small></div>
+      <div class="label">总开关<small>关掉就静音，只看圆点</small></div>
       <div class="ctrl"><div class="sw" id="sw-sound"></div></div>
     </div>
 
@@ -152,10 +165,13 @@
 
 <footer class="foot">MaestroCore · 声音走 Web Audio，节拍精度按 120ms 预排，不抖</footer>
 
+<script src="assets/auth-guard.js"></script>
 <script src="assets/island.js"></script>
+<script src="assets/pencil.js"></script>
 <script src="assets/app.js"></script>
 <script src="assets/metronome.js"></script>
 <script src="assets/player.js"></script>
 <script src="assets/metro_settings.js"></script>
+<script src="assets/release.js"></script>
 </body>
 </html>

@@ -109,3 +109,19 @@
   --mc-warning: #C58C3E;
   --mc-danger: #B94F4A;
 }
+
+[data-theme="流光"] {
+  --mc-bg: #F7F6FF;
+  --mc-surface: #FFFFFF;
+  --mc-surface-alt: #F3F0FF;
+  --mc-text: #241F3A;
+  --mc-text-muted: #7C7395;
+  --mc-accent: #8B5CF6;
+  --mc-accent-hover: #7C4DEB;
+  --mc-accent-soft: #F0E9FF;
+  --mc-on-accent: #FFFFFF;
+  --mc-border: #E3DBFA;
+  --mc-success: #3FB98A;
+  --mc-warning: #D79B3F;
+  --mc-danger: #D2537A;
+}

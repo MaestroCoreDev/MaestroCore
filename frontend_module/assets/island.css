@@ -10,7 +10,7 @@
   top: 14px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 60;
+  z-index: 90;              /* 导航钉死在 70，岛要盖在它上面（收成圆时正好落在导航条里） */
 
   display: flex;
   align-items: center;
@@ -29,12 +29,27 @@
               border-radius .3s, background .25s, box-shadow .25s;
 }
 
-/* ---------------- 不用玻璃：老老实实一块白板 ---------------- */
-.island.glass-none {
-  background: #fff;
-  border-color: rgba(0, 0, 0, .1);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, .08);
+/* ---------------- 环境光（Ambient Adaptive）----------------
+   一层跟着主题色走的柔光，垫在玻璃底色和按钮之间：换主题就换色，
+   背景模糊照常把底下内容吸进来，看起来像玻璃自己在发光。
+   放在 z-index:-1，是父元素的层叠上下文里最贴底的一层，不挡任何点击。
+   这层光**不跟着动**——玻璃里跑动画会逼浏览器每帧重算背景模糊，很卡。 */
+.island .amb {
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: .38;
+  background:
+    radial-gradient(56% 160% at 14% 26%, color-mix(in srgb, var(--mc-accent) 42%, transparent), transparent 70%),
+    radial-gradient(44% 150% at 50% 74%, color-mix(in srgb, var(--mc-accent) 26%, transparent), transparent 72%),
+    radial-gradient(50% 150% at 86% 34%, color-mix(in srgb, var(--mc-accent) 34%, transparent), transparent 70%);
+  filter: blur(10px);
 }
+.island.glass-none .amb { opacity: 0; }
+
 .island.glass-none .meter,
 .island.glass-none .step,
 .island.glass-none .gear {
@@ -137,7 +152,7 @@
   border: 1px solid rgba(0, 0, 0, .06);
   background: rgba(255, 255, 255, .5);
   color: var(--mc-text);
-  font-family: Consolas, monospace;
+  font-family: Consolas, "Cascadia Mono", monospace;
   font-size: 13px;
   letter-spacing: .02em;
   cursor: pointer;
@@ -200,7 +215,7 @@
   text-align: center;
   background: rgba(255, 255, 255, .92);
   border-radius: 12px;
-  font-family: Consolas, monospace;
+  font-family: Consolas, "Cascadia Mono", monospace;
   font-size: 24px;
   font-weight: 700;
   color: var(--mc-accent);
@@ -409,13 +424,10 @@
 .island .meter { justify-content: center; padding: 0 12px; min-width: 58px; }
 .island .meter .caret { display: none; }
 
-/* ---------- 拍号：去掉那个小箭头，数字正中央，和下面的元素对齐 ---------- */
-.island .meter { justify-content: center; padding: 0 12px; min-width: 58px; }
-.island .meter .caret { display: none; }
-
-/* ---------- 岛改成随页面滚动：往下滚它就跟着走，不再死钉在顶上挡视线 ---------- */
+/* ---------- 岛挂在视口上：滚页面时它不跟着内容走 ----------
+   （原来这里写着“往下翻自动收进导航栏”，那个自动收起的逻辑早就删了） */
 .island {
-  position: absolute;      /* 原来是 fixed，永远挂在视口 */
+  position: fixed;         /* 原来是 absolute，滚一下就跟着内容一起跑掉了 */
   top: 68px;
 }
 /* 悬浮感再明显一点：更深的投影 + 顶部高光，和卡片拉开层次 */
@@ -425,5 +437,166 @@
 }
 .island:hover { box-shadow: 0 18px 42px color-mix(in srgb, var(--mc-accent) 26%, transparent), 0 3px 10px color-mix(in srgb, var(--mc-accent) 10%, transparent),
               inset 0 1px 0 rgba(255, 255, 255, .95); }
+
+/* ================= 收起 / 拉回 =================
+ * 收起来是岛“本体”在变形：左右两边往中间夹、上下贴边、圆角收到半径一半，
+ * 就成了一颗正圆；内容淡出、三条杠浮出来。位置和尺寸的动画都在 island.js 里
+ * 用内联 transition 驱动，这里只管形状、内容和三条杠。
+ */
+.island {
+  clip-path: inset(0 round 27px);
+  transition: background .25s, box-shadow .25s;
+}
+.island.docking,
+.island.docked { overflow: hidden; }
+
+/* 变形一开始内容就淡掉，别让半个按钮露在外面（环境光层不算内容，留着继续亮） */
+.island > *:not(.bars3):not(.amb) {
+  transition: opacity .38s ease, transform .42s ease;
+}
+.island.docking > *:not(.bars3):not(.amb),
+.island.docked > *:not(.bars3):not(.amb) {
+  opacity: 0;
+  transform: scale(.94);
+  pointer-events: none;
+}
+
+/* 圆里的三条杠：跟着主题色走 */
+.island .bars3 {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .5s ease;
+}
+.island .bars3 b {
+  display: block;
+  width: 13px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--mc-accent, #2f6bff);
+  opacity: .55;
+  transition: opacity .2s ease, width .2s ease;
+}
+.island.docked { cursor: pointer; }
+/* 三条杠在收敛的后半程就开始浮出来，不是等落地才“啪”一下长出来 */
+.island.docked .bars3,
+.island.bars-on .bars3 { opacity: 1; }
+.island.docked:hover .bars3 b,
+.island.bars-on:hover .bars3 b { opacity: 1; width: 15px; }
+.island.docked:hover {
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--mc-accent) 30%, transparent),
+              inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+/* 收起 / 展开的飞行过程（.island-flying）：
+ * 宽高一边变，backdrop-filter 的 26px 背景模糊就要整块重算一次，
+ * 光斑层还叠着 mix-blend-mode，最费的是这几样。它们会把主线程按着不放，
+ * 节拍器只往后预排 120ms，一过就先哑一下、再接着响——这就是“断一下”。
+ * 所以飞的那 630~695ms 把它们摘掉，落地/回位后立刻恢复，
+ * 胶囊自己的渐变底色留着，看着还是同一块玻璃。 */
+.island.island-flying {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  clip-path: none !important;              /* 圆角已经由 border-radius 负责，飞行期不再每帧重算遮罩 */
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--mc-accent) 18%, transparent) !important;
+}
+.island.island-flying::before,
+.island.island-flying::after {
+  opacity: 0 !important;
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .island, .island > *:not(.bars3), .island .bars3, .island .bars3 b { transition: none !important; animation: none !important; }
+}
+
+/* ================= 移动端：岛挂到屏幕底部 =================
+ * 手机上它要是在顶上，正好压住标题和第一张卡片；挪到底部做悬浮胶囊，
+ * 高度也缩一圈，左手单手都够得到。
+ */
+@media (max-width: 768px) {
+  .island {
+    top: auto;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    left: 50%;
+    transform: translateX(-50%);
+    height: 50px;
+    padding: 0 7px;
+    gap: 4px;
+    border-radius: 25px;
+    max-width: calc(100vw - 20px);
+    /* 展开走电脑版那套：630ms、同一条缓动曲线，收起由 .collapsed 下面的 695ms 接管 */
+    transition:
+      left .63s cubic-bezier(.38, .06, .2, 1),
+      width .63s cubic-bezier(.38, .06, .2, 1),
+      height .63s cubic-bezier(.38, .06, .2, 1),
+      border-radius .63s cubic-bezier(.38, .06, .2, 1),
+      padding .63s cubic-bezier(.38, .06, .2, 1),
+      max-width .63s cubic-bezier(.38, .06, .2, 1),
+      box-shadow .32s ease;
+  }
+  .island .bpm-wrap { min-width: 70px; height: 40px; }
+  .island .bpm { font-size: 21px; }
+  .island .bpm small { font-size: 9px; }
+  .island .meter { min-width: 52px; height: 32px; border-radius: 16px; padding: 0 10px; font-size: 12px; }
+  .island .step,
+  .island .gear,
+  .island .play { width: 32px; height: 32px; border-radius: 16px; }
+  /* 拍号面板往上弹，别弹到屏幕外面 */
+  .island .meter-pop {
+    top: auto;
+    bottom: 58px;
+    transform: translateX(-50%) translateY(6px) scaleY(.94);
+  }
+  .island .meter-pop.open { transform: translateX(-50%) translateY(0) scaleY(1); }
+
+  /* 收回：缩成左下角一颗圆。位置和尺寸由 island.js 用 WAAPI 飞过去，
+     这里只管“圆的皮肤”——玻璃底子、描边、投影，以及圆里只剩三条杠 */
+  .island.collapsed {
+    padding: 0;
+    gap: 0;
+    border-radius: 24px;
+    cursor: pointer;
+    overflow: hidden;
+    box-shadow:
+      0 12px 28px color-mix(in srgb, var(--mc-accent) 24%, rgba(18, 20, 32, .16)),
+      0 3px 10px rgba(18, 20, 32, .14),
+      inset 0 1px 0 rgba(255, 255, 255, .9);
+  }
+  /* 圆里只留三条杠。其它零件用绝对定位摘出布局（不是 display:none），
+     这样收回时它们还能淡出、展开时还能淡回来，两个方向都有动画 */
+  .island.collapsed > *:not(.bars3) {
+    position: absolute;
+    opacity: 0;
+    transform: scale(.9);
+    pointer-events: none;
+  }
+  .island.collapsed .bars3 { opacity: 1; }
+  .island.collapsed .bars3 b { width: 15px; }
+  /* 缩成圆以后整块玻璃底子得留个轮廓，不然落在白底上就只剩三根线 */
+  .island.glass-none.collapsed,
+  .island.glass-frosted.collapsed,
+  .island.glass-liquid.collapsed {
+    background: rgba(255, 255, 255, .86);
+    border: 1px solid color-mix(in srgb, var(--mc-accent) 34%, rgba(255, 255, 255, .9));
+  }
+
+  /* 内容从它下面滑过：投影散开一层，做出“悬浮透视”的层次 */
+  .island.collapsed.float-glow {
+    box-shadow:
+      0 22px 46px color-mix(in srgb, var(--mc-accent) 34%, rgba(18, 20, 32, .2)),
+      0 7px 18px rgba(18, 20, 32, .18),
+      inset 0 1px 0 rgba(255, 255, 255, .92);
+  }
+}
+
+
+
 
 

@@ -67,17 +67,21 @@
         '<span class="mc-rel-kicker">更新说明</span>' +
         '<span class="mc-rel-ver">v' + escapeHtml(rel.version) + "</span>" +
         '<span class="mc-rel-date">' + escapeHtml(rel.date || "") + "</span>" +
+        '<button class="mc-rel-x" type="button" data-close aria-label="关闭更新说明" title="关闭">' +
+          '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>' +
+        "</button>" +
       "</div>" +
       '<h2 class="mc-rel-title">' + escapeHtml(rel.title || "更新") + "</h2>" +
-      (rel.summary ? '<p class="mc-rel-sum">' + escapeHtml(rel.summary) + "</p>" : "") +
-      '<ul class="mc-rel-list">' + items + "</ul>" +
+      '<div class="mc-rel-body">' +
+        (rel.summary ? '<p class="mc-rel-sum">' + escapeHtml(rel.summary) + "</p>" : "") +
+        '<ul class="mc-rel-list">' + items + "</ul>" +
+      "</div>" +
       '<div class="mc-rel-foot">' +
         '<div class="mc-rel-pager">' +
           '<button class="rel-arrow prev" type="button" data-page="prev"' + (older ? "" : " disabled") + ' title="看更早的版本">← 更早</button>' +
           '<span class="rel-count">' + (idx + 1) + " / " + TOTAL + "</span>" +
           '<button class="rel-arrow next" type="button" data-page="next"' + (newer ? "" : " disabled") + ' title="看更新的版本">更新 →</button>' +
         "</div>" +
-        '<button class="btn btn-primary" type="button" data-close>知道了</button>' +
       "</div>";
   }
 
@@ -105,6 +109,9 @@
     paint(idx);
 
     document.body.appendChild(mask);
+    // 弹窗期间锁住底下的页面，滚轮/触控不会“漏”到设置页去
+    const scrollY = window.scrollY || window.pageYOffset || 0;
+    document.documentElement.classList.add("mc-rel-lock");
     // 下一帧再上 on，才能跑出场动画
     requestAnimationFrame(() => requestAnimationFrame(() => mask.classList.add("on")));
 
@@ -114,6 +121,8 @@
       closed = true;
       markSeen(RELEASES[0].version);   // 无论翻到哪一版，都算看过最新那版
       mask.classList.remove("on");
+      document.documentElement.classList.remove("mc-rel-lock");
+      window.scrollTo(0, scrollY);
       const done = () => mask.remove();
       if (document.documentElement.getAttribute("data-anim") === "off") done();
       else setTimeout(done, 240);
@@ -122,10 +131,14 @@
     // 卡片内容是重画的，所以事件挂在卡片上用委托，翻页也不会失效
     card.addEventListener("click", (e) => {
       const page = e.target.closest("[data-page]");
-      if (page) { paint(idx + (page.dataset.page === "prev" ? 1 : -1)); return; }
+      if (page && (page.dataset.page === "prev" || page.dataset.page === "next")) {
+        paint(idx + (page.dataset.page === "prev" ? 1 : -1));
+        return;
+      }
       if (e.target.closest("[data-close]")) close();
     });
-    mask.addEventListener("click", (e) => { if (e.target === mask) close(); });
+    mask.addEventListener("click", (e) => { e.stopPropagation(); });
+    // 点遮罩、点空白都不关，只有右上角那个 × / Esc 才关
     document.addEventListener("keydown", function keys(e) {
       if (!document.contains(mask)) { document.removeEventListener("keydown", keys); return; }
       if (e.key === "Escape") { close(); document.removeEventListener("keydown", keys); }

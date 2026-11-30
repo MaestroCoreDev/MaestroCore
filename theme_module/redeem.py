@@ -41,6 +41,7 @@ THEMES = {
     "暮紫": "#7A67D8",
     "霁蓝": "#3C87C9",
     "赤陶": "#C06A4E",
+    "流光": "#8B5CF6",
 }
 DEFAULT_THEME = "默认"
 
@@ -100,7 +101,8 @@ def verify(code):
 
 # ---------------------------------------------------------------- 解锁状态
 def is_founder():
-    """创始人模式：本机放了 .founder 文件或设了 MC_FOUNDER=1，全部主题直接可用。"""
+    """本机放了 .founder 文件或设了 MC_FOUNDER=1 → 本机视为创始机。
+    注意：网页上谁能用隐藏主题不靠这个，而是看账号是不是管理员（server 里判断）。"""
     if os.environ.get("MC_FOUNDER") == "1":
         return True
     return (STATE_FILE.parent / ".founder").exists()

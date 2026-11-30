@@ -75,12 +75,25 @@ def _auto_orient(img):
     return cur
 
 
+def _cap_size(img, limit=2400):
+    """手机照片动辄 4000px 宽：矫正、写盘、HOMR、OCR 全都要按这个尺寸再算一遍。
+    HOMR 内部本来就把宽压到 1920，先把长边收到 2400，画质不掉、后面每一步都快。"""
+    h, w = img.shape[:2]
+    longest = max(h, w)
+    if longest <= limit:
+        return img
+    scale = limit / float(longest)
+    return cv2.resize(img, (max(1, int(w * scale)), max(1, int(h * scale))),
+                      interpolation=cv2.INTER_AREA)
+
+
 def rectify_image(input_path, output_path):
     img = _imread(input_path)
     if img is None:
         print(f"找不到图片: {input_path}")
         return False
 
+    img = _cap_size(img)
     img = _auto_orient(img)
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     blurred = cv2.GaussianBlur(gray, (5, 5), 0)

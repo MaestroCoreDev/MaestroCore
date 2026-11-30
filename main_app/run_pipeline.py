@@ -81,7 +81,8 @@ def _archive_score(xml_path, payload, session=None):
     return xml_path
 
 
-def run_pipeline(input_paths=None, tempo_spec=None, instrument=None, provider="doubao"):
+def run_pipeline(input_paths=None, tempo_spec=None, instrument=None, provider="doubao",
+                 title=None, role=None):
     print("========================================")
     print("         启动 MaestroCore 引擎          ")
     print("========================================")
@@ -114,7 +115,21 @@ def run_pipeline(input_paths=None, tempo_spec=None, instrument=None, provider="d
         else:
             out = os.path.join(app_root, f"page{idx}_rectified.png")
         print(f"   第 {idx}/{page_count} 页：{os.path.basename(src)}")
-        subprocess.run([sys.executable, rectify_script, src, out])
+        # 输出路径是固定的 test_rectified.png / pageN_rectified.png，先删旧的：
+        # 否则这次矫正失败时，会拿上一次的旧图去识别，谱子直接错成另一首
+        try:
+            if os.path.exists(out):
+                os.remove(out)
+        except OSError as exc:
+            print(f"    [警告] 旧矫正图删不掉：{exc}")
+        try:
+            subprocess.run([sys.executable, rectify_script, src, out], timeout=180)
+        except subprocess.TimeoutExpired:
+            print(f"    [中断] 第 {idx} 页矫正超过 180 秒，先停下。")
+            return None
+        if not os.path.exists(out):
+            print(f"    [中断] 第 {idx} 页矫正没有产出图片，先停下。")
+            return None
         rectified_paths.append(out)
 
     # --- 步骤 2：HOMR 识别（多页会合并成一份 MusicXML）---
@@ -133,17 +148,41 @@ def run_pipeline(input_paths=None, tempo_spec=None, instrument=None, provider="d
     except Exception:  # noqa: BLE001
         ticker = None
 
+    # homr 的输出文件名跟着第一张图走；先把上一次的同名 XML 删掉，
+    # 否则这次识别失败时，判断「有没有生成」会误把旧谱当成新结果
+    result_xml = os.path.splitext(rectified_paths[0])[0] + ".musicxml"
+    try:
+        if os.path.exists(result_xml):
+            os.remove(result_xml)
+    except OSError as exc:
+        print(f"    [警告] 旧 MusicXML 删不掉：{exc}")
+
     proc = subprocess.Popen([sys.executable, "-m", "homr.main", *rectified_paths],
                             stdout=log_file or subprocess.DEVNULL,
                             stderr=subprocess.STDOUT)
+
     if ticker:
         ticker.start()
+    # 加死线：以前 homr 卡住（坏图/内存不足）会一直等下去，前端就永远停在
+    # 「识别中」，用户只能刷新，锁也一直不释放。按页数给 180 秒/页，最少 5 分钟。
+    deadline = time.time() + max(300, 180 * page_count)
+    timed_out = False
     while proc.poll() is None:
+        if time.time() > deadline:
+            timed_out = True
+            try:
+                proc.kill()
+                proc.wait(timeout=10)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+            break
         time.sleep(0.2)
     if ticker:
         ticker.stop()
     if log_file:
         log_file.close()
+    if timed_out:
+        print(f"    [中断] HOMR 超过 {max(300, 180 * page_count)} 秒没出结果，已强制结束。")
     print(f"    识别完成（进程退出码 {proc.returncode}）")
 
     # homr 的输出文件名跟着第一张图走
@@ -170,7 +209,8 @@ def run_pipeline(input_paths=None, tempo_spec=None, instrument=None, provider="d
         # 速度 OCR 必须用矫正后的图，坐标才和 homr 记下的一致
         payload = analyze_music_with_ai(result_xml, provider, tempo_spec=tempo_spec,
                                         image_path=rectified_paths[0], instrument=instrument,
-                                        image_paths=list(rectified_paths))
+                                        image_paths=list(rectified_paths),
+                                        title=title, role=role)
     except Exception as exc:
         print(f"[模块 3] 跳过 AI 讲解：{exc}")
 
@@ -192,7 +232,8 @@ def run_pipeline(input_paths=None, tempo_spec=None, instrument=None, provider="d
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    options = {"--tempo": None, "--instrument": None, "--provider": "doubao"}
+    options = {"--tempo": None, "--instrument": None, "--provider": "doubao",
+               "--title": None, "--role": None}
     images = []
     i = 0
     while i < len(args):
@@ -204,4 +245,5 @@ if __name__ == "__main__":
         i += 1
 
     run_pipeline(images or None, tempo_spec=options["--tempo"],
-                 instrument=options["--instrument"], provider=options["--provider"])
+                 instrument=options["--instrument"], provider=options["--provider"],
+                 title=options["--title"], role=options["--role"])

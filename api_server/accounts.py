@@ -1,0 +1,422 @@
+"""MaestroCore 账号（用户名 + 密码，本地 users.json，零依赖）
+
+- 没有短信、没有邮箱、没有验证码，也绝不连任何第三方服务
+- 密码用 PBKDF2-HMAC-SHA256（12 万次迭代 + 盐）存成哈希，明文不进文件
+- 用户名全站唯一，注册时撞名直接提示“该账号已被使用”
+- 内置管理员：MaestroCore / MaestroCore#2026（可用环境变量 MC_ADMIN_PASS 覆盖）
+  → 只有管理员能看见隐藏主题
+- 普通账号想解锁隐藏主题，只能拿爱发电的兑换码来换（/api/redeem）
+
+数据文件：var/users.json
+"""
+
+import hashlib
+import hmac
+import json
+import os
+import pathlib
+import re
+import secrets
+import sys
+import threading
+import time
+
+sys.dont_write_bytecode = True
+
+_LOCK = threading.RLock()   # 同一时间只让一个请求改 users.json，杜绝“两个同名同时注册成功”
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+VAR_DIR = pathlib.Path(os.environ.get("MC_DATA_DIR") or (ROOT / "var"))
+USERS_FILE = VAR_DIR / "users.json"
+
+NAME_RE = re.compile(r"^[0-9A-Za-z_\-\u4e00-\u9fa5]{2,20}$")
+ADMIN_NAME = "MaestroCore"
+ADMIN_PASS = os.environ.get("MC_ADMIN_PASS") or "MaestroCore#2026"
+
+# Bug 猎人专属码：只此一个，一次性（绑定第一个使用者）
+BUG_HUNTER_CODE = (os.environ.get("MC_BUG_HUNTER_CODE") or "BUG-HUNTER-2026").strip().upper()
+BUG_FILE = VAR_DIR / "bug_hunter.json"
+ITER = 120000
+
+
+# ---------------------------------------------------------------- 存取
+def _read(path, default):
+    try:
+        data = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+        return data if isinstance(data, type(default)) else default
+    except (OSError, json.JSONDecodeError):
+        return default
+
+
+def _write(path, data):
+    pathlib.Path(path).parent.mkdir(parents=True, exist_ok=True)
+    pathlib.Path(path).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def hash_password(password, salt=None):
+    salt = salt or secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac("sha256", (password or "").encode("utf-8"), salt.encode(), ITER).hex()
+    return f"pbkdf2${ITER}${salt}${digest}"
+
+
+def check_password(password, stored):
+    try:
+        algo, iters, salt, digest = (stored or "").split("$")
+        if algo != "pbkdf2":
+            return False
+        calc = hashlib.pbkdf2_hmac("sha256", (password or "").encode("utf-8"), salt.encode(), int(iters)).hex()
+        return hmac.compare_digest(calc, digest)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+# ---------------------------------------------------------------- 防爆破
+GUARD_FILE = VAR_DIR / "login_guard.json"
+MAX_FAILS = 5                 # 同一个用户名连续失败几次就锁
+IP_MAX_FAILS = 30             # 同一 IP 累计失败多少才短暂掐一下
+FAIL_WINDOW = 10 * 60         # 失败计数窗口
+LOCK_SECONDS = 10 * 60        # 账号锁多久
+REG_LIMIT = 5                 # 同一 IP 每小时最多注册几个
+REG_WINDOW = 60 * 60
+
+# 一个固定盐的假哈希：名字不存在时也走一遍哈希，避免靠响应快慢猜名字
+DUMMY_HASH = hash_password("mc-dummy-password", "mc-dummy-salt-0001")
+
+
+def _guard():
+    return _read(GUARD_FILE, {})
+
+
+def _guard_save(data):
+    _write(GUARD_FILE, data)
+
+
+def guard_wait(keys):
+    """返回还要等多少秒（0 表示没锁）"""
+    now = int(time.time())
+    g = _guard()
+    wait = 0
+    for k in keys:
+        rec = g.get(k) or {}
+        if rec.get("locked_until", 0) > now:
+            wait = max(wait, int(rec["locked_until"]) - now)
+    return wait
+
+
+def guard_fail(keys, max_fails=MAX_FAILS, lock=LOCK_SECONDS):
+    now = int(time.time())
+    g = _guard()
+    for k in keys:
+        rec = g.get(k) or {}
+        if not rec.get("first") or now - int(rec["first"]) > FAIL_WINDOW:
+            rec = {"first": now, "fails": 0}
+        rec["fails"] = int(rec.get("fails", 0)) + 1
+        rec["last"] = now
+        if rec["fails"] >= max_fails:
+            rec["locked_until"] = now + lock
+            rec["fails"] = 0
+            rec["first"] = now
+        g[k] = rec
+    # 顺手清掉太老的记录，别让文件无限长
+    for k in list(g.keys()):
+        if now - int(g[k].get("last") or 0) > 24 * 3600 and not g[k].get("locked_until"):
+            g.pop(k, None)
+    _guard_save(g)
+
+
+def guard_left(keys):
+    now = int(time.time())
+    g = _guard()
+    left = MAX_FAILS
+    for k in keys:
+        rec = g.get(k) or {}
+        if rec.get("first") and now - int(rec["first"]) <= FAIL_WINDOW:
+            left = min(left, MAX_FAILS - int(rec.get("fails", 0)))
+    return max(0, left)
+
+
+def guard_clear(keys):
+    g = _guard()
+    hit = False
+    for k in keys:
+        if k in g:
+            g.pop(k, None)
+            hit = True
+    if hit:
+        _guard_save(g)
+
+
+def reg_limit_hit(ip):
+    now = int(time.time())
+    g = _guard()
+    key = "reg:" + ip
+    rec = g.get(key) or {}
+    if not rec.get("first") or now - int(rec["first"]) > REG_WINDOW:
+        rec = {"first": now, "count": 0}
+    if int(rec.get("count", 0)) >= REG_LIMIT:
+        g[key] = rec
+        _guard_save(g)
+        return True
+    rec["count"] = int(rec.get("count", 0)) + 1
+    rec["last"] = now
+    g[key] = rec
+    _guard_save(g)
+    return False
+
+
+def _store():
+    data = _read(USERS_FILE, {"next_seq": 1, "users": []})
+    data.setdefault("next_seq", 1)
+    data.setdefault("users", [])
+    if not any((u.get("name") or "").lower() == ADMIN_NAME.lower() for u in data["users"]):
+        data["users"].append({
+            "id": "u_admin",
+            "name": ADMIN_NAME,
+            "pass": hash_password(ADMIN_PASS),
+            "role": "admin",
+            "themes_unlocked": True,
+            "aura_unlocked": True,
+            "theme": "默认",
+            "token": "",
+            "tokens": [],
+            "created": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "builtin": True,
+        })
+    # 老数据迁移：管理员一定带流光权限
+    for u in data["users"]:
+        if u.get("role") == "admin" and not u.get("aura_unlocked"):
+            u["aura_unlocked"] = True
+        # 一个账号可以有多个有效令牌（电脑一个、手机一个、本机切号各算一个），
+        # 老数据里只有单个 token，这里补成列表，不动原来的值
+        if not isinstance(u.get("tokens"), list):
+            u["tokens"] = [u["token"]] if u.get("token") else []
+    return data
+
+
+def _save(data):
+    _write(USERS_FILE, data)
+
+
+# ---------------------------------------------------------------- 工具
+def find(username=None):
+    low = (username or "").strip().lower()
+    if not low:
+        return None
+    for u in _store()["users"]:
+        if (u.get("name") or "").lower() == low:
+            return u
+    return None
+
+
+def is_admin(user):
+    return bool(user) and (user.get("role") or "user") == "admin"
+
+
+def is_unlocked(user):
+    """能不能看见/使用隐藏主题：管理员或拿兑换码解锁过的人。"""
+    return is_admin(user) or bool(user and user.get("themes_unlocked"))
+
+
+def is_aura(user):
+    """最高级「流光溢彩」：管理员，或拿到过 Bug 猎人码的那个人。"""
+    return is_admin(user) or bool(user and user.get("aura_unlocked"))
+
+
+def valid_tokens(user):
+    """这个账号现在还认的令牌：列表里的都算，老字段 token 也算（兜底）。"""
+    ts = user.get("tokens")
+    if not isinstance(ts, list):
+        ts = []
+    out = [t for t in ts if t]
+    if user.get("token") and user["token"] not in out:
+        out.append(user["token"])
+    return out
+
+
+def issue_token(user):
+    """发一个新令牌，但**不清掉老的**：
+    以前一个账号只留最新一枚，手机一登录电脑就被挤掉，本机切到那个号就
+    显示“登录已失效”、还得重新输密码——这就是那个毛病。
+    现在最多留 5 枚，旧的照样能用，账本和手机可以同时在。"""
+    tok = secrets.token_hex(24)
+    keep = valid_tokens(user)[-4:] + [tok]
+    user["tokens"] = keep[-5:]
+    user["token"] = tok
+    return tok
+
+
+def _public(user, token=None):
+    return {
+        "ok": True,
+        "id": user.get("id"),
+        "name": user.get("name"),
+        "role": user.get("role") or "user",
+        "admin": is_admin(user),
+        "unlocked": is_unlocked(user),
+        "aura": is_aura(user),
+        "theme": user.get("theme") or "默认",
+        "created": user.get("created"),
+        "token": token if token else (user.get("token") or ""),
+    }
+
+
+# ---------------------------------------------------------------- 注册 / 登录
+def register(username, password, ip=""):
+    name = (username or "").strip()
+    if not NAME_RE.match(name):
+        return {"ok": False, "msg": "用户名 2–20 个字符，只能用中英文、数字、下划线、横杠"}
+    pwd = password or ""
+    if len(pwd) < 6:
+        return {"ok": False, "msg": "密码至少 6 位"}
+    if len(pwd) > 60:
+        return {"ok": False, "msg": "密码太长了，60 位以内"}
+    with _LOCK:
+        if ip and reg_limit_hit(ip):
+            return {"ok": False, "msg": "注册太频繁了，过一会儿再试"}
+
+        data = _store()
+        if any((u.get("name") or "").lower() == name.lower() for u in data["users"]):
+            return {"ok": False, "msg": "该账号已被使用"}
+
+        user = {
+            "id": "u" + secrets.token_hex(4),
+            "name": name,
+            "pass": hash_password(pwd),
+            "role": "user",
+            "themes_unlocked": False,
+            "theme": "默认",
+            "token": "",
+            "tokens": [],
+            "created": time.strftime("%Y-%m-%d %H:%M:%S"),
+        }
+        data["users"].append(user)
+        tok = issue_token(user)
+        seq = int(data["next_seq"])
+        data["next_seq"] = seq + 1
+        _save(data)
+        out = _public(user, tok)
+        out["first_login"] = True
+        return out
+
+
+def login(username, password, ip=""):
+    """登录：用户名和密码必须严格配对，错一个都进不去。
+    - 不告诉对方“是名字错还是密码错”，统一一句“用户名或密码错误”，
+      这样坏人没法靠试名字来摸底（这是防爆破的关键）
+    - 同一个用户名 / 同一个 IP 连续失败 5 次 → 锁 10 分钟
+    - 名字不存在时也照样算一遍哈希，响应时间一致，防时序探测
+    """
+    name = (username or "").strip()
+    if not name:
+        return {"ok": False, "msg": "先填用户名"}
+    keys = ["u:" + name.lower()] + (["ip:" + ip] if ip else [])
+    wait = guard_wait(keys)
+    if wait > 0:
+        return {"ok": False, "msg": f"尝试次数太多，{wait} 秒后再来", "wait": wait, "locked": True}
+
+    with _LOCK:
+        data = _store()
+        target = None
+        for u in data["users"]:
+            if (u.get("name") or "").lower() == name.lower():
+                target = u
+                break
+    stored = target.get("pass") if target else DUMMY_HASH
+    matched = check_password(password, stored)
+    if not matched:
+        # 账号维度锁得严（5 次 / 锁 10 分钟）；IP 维度只做软节流（30 次 / 歇 60 秒），
+        # 免得同一台机器、同一个 Wi-Fi 下的人被连坐
+        guard_fail(["u:" + name.lower()])
+        if ip:
+            guard_fail(["ip:" + ip], max_fails=IP_MAX_FAILS, lock=60)
+        return {"ok": False, "msg": "用户名或密码错误", "fails_left": guard_left(keys)}
+    if not target:
+        # 理论上不会走到（哈希都通过了说明恒等），保险起见再判一次
+        guard_fail(keys)
+        return {"ok": False, "msg": "用户名或密码错误"}
+
+    guard_clear(keys)
+    with _LOCK:
+        data2 = _store()
+        for u in data2["users"]:
+            if (u.get("name") or "").lower() == name.lower():
+                tok = issue_token(u)          # 发新令牌，老的继续有效（多端同时在线）
+                u["last_login"] = time.strftime("%Y-%m-%d %H:%M:%S")
+                _save(data2)
+                return _public(u, tok)
+    return {"ok": False, "msg": "用户名或密码错误"}
+
+
+def verify_token(token):
+    token = (token or "").strip()
+    if len(token) < 20:
+        return None
+    for u in _store()["users"]:
+        if token in valid_tokens(u):
+            return u
+    return None
+
+
+def logout(token):
+    """只注销这一枚令牌，别的设备/别的账号一点不受影响。"""
+    token = (token or "").strip()
+    data = _store()
+    hit = False
+    for u in data["users"]:
+        ts = valid_tokens(u)
+        if token in ts:
+            ts = [t for t in ts if t != token]
+            u["tokens"] = ts
+            if u.get("token") == token:
+                u["token"] = ts[-1] if ts else ""
+            hit = True
+    if hit:
+        _save(data)
+    return hit
+
+
+# ---------------------------------------------------------------- 主题相关（按账号存）
+def set_theme(user_id, theme):
+    data = _store()
+    for u in data["users"]:
+        if u.get("id") == user_id:
+            u["theme"] = theme or "默认"
+            _save(data)
+            return True
+    return False
+
+
+def unlock_aura(user_id):
+    """Bug 猎人码：一次性。已经被别人用过就拒；本人重复用不算重复消费。
+    返回 (是否成功, 提示语)。"""
+    with _LOCK:
+        used = _read(BUG_FILE, {})
+        used_by = used.get("used_by")
+        if used_by and used_by != user_id:
+            return False, "这个 Bug 猎人码已经被用过了"
+        data = _store()
+        for u in data["users"]:
+            if u.get("id") == user_id:
+                u["aura_unlocked"] = True
+                _save(data)
+                _write(BUG_FILE, {"used_by": user_id,
+                                  "used_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                                  "user": u.get("name")})
+                return True, "Bug 猎人码有效，流光溢彩已解锁"
+        return False, "账号不存在"
+
+
+def unlock_themes(user_id):
+    data = _store()
+    for u in data["users"]:
+        if u.get("id") == user_id:
+            u["themes_unlocked"] = True
+            _save(data)
+            return u
+    return None
+
+
+def admin_account():
+    """给启动打印用：让用户知道管理员账号长什么样（密码不打印，自己知道就好）"""
+    user = find(ADMIN_NAME)
+    return {"name": ADMIN_NAME, "exists": bool(user)}

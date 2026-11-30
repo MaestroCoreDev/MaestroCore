@@ -1,12 +1,24 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-glass="liquid" data-anim="on">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>MaestroCore · 谱面识别与练琴方案</title>
 <link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="assets/base.css">
 <link rel="stylesheet" href="assets/island.css">
+<link rel="stylesheet" href="assets/aura.css">
+<link rel="stylesheet" href="assets/release.css">
+<link rel="icon" href="assets/img/favicon.ico">
+<link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
+<meta name="theme-color" content="#f6f6f8">
+<meta property="og:site_name" content="MaestroCore">
+<meta property="og:image" content="https://MaestroCore.cn/assets/img/cover.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://MaestroCore.cn/assets/img/cover.png">
+<link rel="stylesheet" href="assets/mobile.css">
 </head>
 <body data-page="index">
 
@@ -17,6 +29,7 @@
     <a href="history.html">历史</a>
     <a href="metronome.html">节拍器</a>
     <a href="settings.html">设置</a>
+    <a href="account.html">账号</a>
   </div>
   <div class="nav-right"><span class="chip" id="status">就绪</span></div>
 </nav>
@@ -95,25 +108,57 @@
 
     <div class="row" style="margin-top:18px">
       <label class="field" style="margin:0">
+        <span>曲名（可留空，留空就按谱面推断）</span>
+        <input type="text" id="title" placeholder="比如 著名的咏叹调">
+      </label>
+      <label class="field" style="margin:0">
         <span>乐器（用于讲独奏段 / 把位气息）</span>
         <input type="text" id="instrument" placeholder="比如 长号、小号、单簧管">
       </label>
-      <label class="field" style="margin:0;flex:0 0 auto;min-width:180px">
+    </div>
+
+    <div class="row" style="margin-top:14px">
+      <label class="field" style="margin:0;flex:0 0 auto">
+        <span>演奏形式</span>
+        <div class="role-seg" id="role-seg">
+          <button type="button" class="role-btn on" data-role="独奏">独奏</button>
+          <button type="button" class="role-btn" data-role="伴奏">伴奏</button>
+        </div>
+      </label>
+      <label class="field" style="margin:0;flex:0 0 auto">
+        <span>大模型</span>
+        <div class="model-pick" id="model-pick">
+          <button type="button" class="model-btn" id="model-btn" aria-haspopup="listbox" aria-expanded="false">
+            <span id="model-text">豆包</span>
+            <svg class="model-caret" viewBox="0 0 24 24" width="14" height="14" fill="none"
+                 stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6 9l6 6 6-6"/>
+            </svg>
+          </button>
+          <div class="model-menu" id="model-menu" role="listbox">
+            <button type="button" class="model-opt on" data-provider="doubao" role="option">豆包</button>
+            <button type="button" class="model-opt" data-provider="deepseek" role="option">DeepSeek</button>
+          </div>
+        </div>
+      </label>
+      <label class="field" style="margin:0">
         <span>速度（可留空，格式 1:96,13:120）</span>
         <input type="text" id="tempo" placeholder="留空就自动读谱面上的速度">
       </label>
     </div>
 
-    <div class="row" style="margin-top:14px">
+    <div class="row" style="margin-top:14px;padding-top:12px">
       <button class="btn-primary" id="run" style="flex:0 0 auto;height:42px;padding:0 22px" disabled>开始识别</button>
     </div>
 
     <div class="rainbow" id="progress" hidden>
-      <div class="rainbow-track"><div class="rainbow-bar"></div></div>
+      <div class="rainbow-row">
+        <div class="rainbow-track"><div class="rainbow-bar"></div></div>
+        <span class="rainbow-pct" id="progress-pct">0%</span>
+        <span class="rainbow-time" id="progress-time">已 0 秒</span>
+      </div>
       <div class="rainbow-label" id="progress-label">准备中…</div>
     </div>
-
-    <div class="log" id="log" style="display:none"></div>
   </div>
 
   <div id="result" style="margin-top:16px">
@@ -124,9 +169,12 @@
 <footer class="foot">MaestroCore · 谱面识别基于开源项目 homr（AGPL-3.0）· 本项目同样以 AGPL-3.0 开源</footer>
 
 <script src="assets/metronome.js"></script>
+<script src="assets/auth-guard.js"></script>
 <script src="assets/island.js"></script>
 <script src="assets/direct_ai.js"></script>
+<script src="assets/pencil.js"></script>
 <script src="assets/app.js"></script>
+<script src="assets/release.js"></script>
 </body>
 </html>
 

@@ -55,8 +55,31 @@
     let ctx = null, master = null, timer = null;
     let nextNoteTime = 0;
     let beatSerial = 0;
-    const lookahead = 0.12;      // 往后排 120ms
+    /* 平时只往后排 120ms：够稳、又不会让暂停/改速有明显的延迟
+       （120ms 就是常规的“预排窗口”）。 */
+    const BASE_LOOKAHEAD = 0.12;
+    let lookahead = BASE_LOOKAHEAD;
     const tickMs = 25;
+
+    /* 岛上正在做收起/展开的形变时，主线程每帧都要重排一次，偶尔会抖 100～300ms。
+       120ms 的窗口一被盖住，就会有一两拍被挤到下一拍的位置、听起来“变慢”。
+       形变期间先把窗口临时撑到 550ms，形变一结束立刻收回去——这样抖得再厉害，
+       那几拍也早就排进去了，节拍一点不少。 */
+    const CUSHION_LOOKAHEAD = 0.55;
+    let cushionTimer = null;
+    window.addEventListener("mc-metro-cushion", (e) => {
+      const ms = Math.max(200, Number(e.detail && e.detail.ms) || 0);
+      lookahead = CUSHION_LOOKAHEAD;
+      /* 立刻先排一轮：形变第一帧就可能把主线程占住，等 25ms 的定时器再排就晚了 */
+      try {
+        if (ctx && state.running && !state.paused) loop();
+      } catch (_) { /* ignore */ }
+      if (cushionTimer) clearTimeout(cushionTimer);
+      cushionTimer = setTimeout(() => {
+        lookahead = BASE_LOOKAHEAD;
+        cushionTimer = null;
+      }, ms + 160);
+    });
 
     function ensureCtx() {
       if (ctx) return ctx;
@@ -149,7 +172,9 @@
       const seg = state.plan[state.planIndex];
       const segEnd = Number(seg.end_measure || seg.start_measure);
 
-      if (state.measure >= segEnd && state.planIndex + 1 < state.plan.length) {
+      /* 段末判断要用「已经越过末小节」：state.measure 已经指向下一小节了，
+         写成 >= 会让它在最后一小节刚开头就提前切段（听感上就是"到第 3 小节就 170 了"） */
+      if (state.measure > segEnd && state.planIndex + 1 < state.plan.length) {
         state.planIndex++;
         applySegment();
         if (options.onSegment) {
@@ -175,6 +200,12 @@
     /* ---------------- 主循环 ---------------- */
     function loop() {
       if (!ctx) return;
+      /* 主线程被别的事按太久（比如岛在飞、页面在重排），已经错过这一拍的落点：
+         不要拿过去的时间补发——那会一口气连响好几下；直接从“现在”重新起拍，
+         这一小节剩下的拍子照常往下走，听感上就是安静一下接着走 */
+      if (nextNoteTime < ctx.currentTime - 0.03) {
+        nextNoteTime = ctx.currentTime + 0.04;
+      }
       while (nextNoteTime < ctx.currentTime + lookahead) {
         scheduleBeat();
       }
@@ -187,14 +218,19 @@
       start() {
         ensureCtx();
         if (ctx.state === "suspended") ctx.resume();
+        if (master) master.gain.setValueAtTime(state.volume, ctx.currentTime);  // 从暂停里起来时把音量补回来
         if (state.running && !state.paused) return;
         state.running = true;
         state.paused = false;
         state.beatInBar = 0;
         if (state.follow && state.plan.length) {
-          state.planIndex = 0;
-          state.measure = Number(state.plan[0].start_measure) || 1;
+          /* 别再无条件跳回第一段：用户点过哪一段，就从哪一段起步 */
+          const i = Math.min(Math.max(Number(state.planIndex) || 0, 0), state.plan.length - 1);
+          state.planIndex = i;
+          state.measure = Number(state.plan[i].start_measure) || 1;
           applySegment();
+        } else {
+          state.measure = 1;
         }
         applyMeterFor(state.measure);
         nextNoteTime = ctx.currentTime + 0.06;
@@ -208,12 +244,26 @@
         state.paused = true;
         clearInterval(timer);
         timer = null;
+        /* 撑过窗口期的那几拍已经排进去了，暂停时它们还会响；
+           直接把总音量掐到 0，暂停就是立刻停，不会多响半秒 */
+        if (ctx && master) {
+          try {
+            master.gain.cancelScheduledValues(ctx.currentTime);
+            master.gain.setValueAtTime(0, ctx.currentTime);
+          } catch (_) { /* ignore */ }
+        }
       },
 
       resume() {
         if (!state.running || !state.paused) return;
         ensureCtx();
         state.paused = false;
+        if (master) {
+          try {
+            master.gain.cancelScheduledValues(ctx.currentTime);
+            master.gain.setValueAtTime(state.volume, ctx.currentTime);
+          } catch (_) { /* ignore */ }
+        }
         nextNoteTime = ctx.currentTime + 0.06;
         clearInterval(timer);
         timer = setInterval(loop, tickMs);
@@ -250,7 +300,8 @@
 
       setVolume(v) {
         state.volume = Math.max(0, Math.min(1, Number(v)));
-        if (master) master.gain.value = state.volume;
+        /* 暂停中总音量是掐到 0 的，别因为拖一下音量条又漏出几拍 */
+        if (master) master.gain.value = state.paused ? 0 : state.volume;
       },
 
       tap() {
