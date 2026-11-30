@@ -1,12 +1,24 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-glass="liquid" data-anim="on">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>MaestroCore · 记录详情</title>
 <link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="assets/base.css">
 <link rel="stylesheet" href="assets/island.css">
+<link rel="stylesheet" href="assets/aura.css">
+<link rel="stylesheet" href="assets/release.css">
+<link rel="icon" href="assets/img/favicon.ico">
+<link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
+<meta name="theme-color" content="#f6f6f8">
+<meta property="og:site_name" content="MaestroCore">
+<meta property="og:image" content="https://MaestroCore.cn/assets/img/cover.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://MaestroCore.cn/assets/img/cover.png">
+<link rel="stylesheet" href="assets/mobile.css">
 </head>
 <body data-page="record">
 
@@ -17,6 +29,7 @@
     <a href="history.html" class="active">历史</a>
     <a href="metronome.html">节拍器</a>
     <a href="settings.html">设置</a>
+    <a href="account.html">账号</a>
   </div>
   <div class="nav-right"><a href="history.html" class="btn btn-ghost">← 回列表</a></div>
 </nav>
@@ -28,9 +41,12 @@
 <footer class="foot">MaestroCore · 这一页读的是 history/ 里那一次的完整结果</footer>
 
 <script src="assets/metronome.js"></script>
+<script src="assets/auth-guard.js"></script>
 <script src="assets/island.js"></script>
 <script src="assets/direct_ai.js"></script>
+<script src="assets/pencil.js"></script>
 <script src="assets/app.js"></script>
+<script src="assets/release.js"></script>
 </body>
 </html>
 

@@ -1,0 +1,245 @@
+/* ==========================================================================
+   MaestroCore 历史记录：删除按钮 / 液态玻璃确认框 / 消散与 FLIP 回流
+   只挂在 history.html，别的页面不加载这一份。
+   ========================================================================== */
+
+/* 卡片圆角：之前被 base.css 末尾的 .item{border-radius:10px} 压得太方 */
+.rec-row .item {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: block;
+  padding: 15px 18px;
+  border-radius: 22px;
+  background: var(--mc-surface-alt);
+  border: 1px solid var(--mc-border);
+  box-shadow: 0 3px 14px color-mix(in srgb, var(--mc-accent) 5%, transparent);
+}
+.rec-row .item:hover {
+  border-radius: 22px;
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--mc-accent) 11%, transparent);
+}
+.rec-no {
+  display: inline-block;
+  min-width: 1.4em;
+  font-variant-numeric: tabular-nums;
+  color: var(--mc-accent);
+  font-weight: 700;
+  will-change: transform;
+}
+
+/* 一行 = 卡片 + 右边圆形垃圾桶，两者分开，不互相抢点击区 */
+.rec-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* 手机上卡片被右侧删除钮挤窄，信息行不要折成“doubao”单字一行 */
+.rec-row .body {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#history.list { gap: 12px; }
+
+.rec-del {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--mc-border) 78%, #fff);
+  background:
+    linear-gradient(160deg, rgba(255, 255, 255, .76), rgba(255, 255, 255, .38));
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  backdrop-filter: blur(14px) saturate(150%);
+  color: color-mix(in srgb, var(--mc-text-muted) 82%, var(--mc-text));
+  box-shadow:
+    0 4px 12px color-mix(in srgb, var(--mc-accent) 8%, rgba(18, 20, 32, .06)),
+    inset 0 1px 0 rgba(255, 255, 255, .9);
+  cursor: pointer;
+  transition: color .18s, background .18s, border-color .18s, transform .18s var(--mc-spring), box-shadow .22s;
+}
+.rec-del:hover {
+  color: #b64a43;
+  border-color: color-mix(in srgb, #d9776f 45%, var(--mc-border));
+  background: linear-gradient(160deg, #fff, #fdf5f4);
+  transform: translateY(-1px) scale(1.06);
+  box-shadow: 0 8px 20px rgba(182, 74, 67, .16), inset 0 1px 0 #fff;
+}
+.rec-del:active { transform: scale(.92); transition-duration: .07s; }
+.rec-del:focus-visible { outline: 2px solid color-mix(in srgb, var(--mc-accent) 60%, transparent); outline-offset: 3px; }
+.rec-del svg { width: 19px; height: 19px; display: block; }
+
+/* 消散时用的克隆体：整行钉在原位置，只做 clip-path，不参与布局 */
+.rec-ghost {
+  position: fixed !important;
+  z-index: 9997;
+  display: flex !important;
+  align-items: center;
+  gap: 10px;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  pointer-events: none;
+  transform-origin: 50% 50%;
+  will-change: clip-path, opacity, transform;
+}
+.rec-ghost .rec-item {
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--mc-accent) 14%, transparent);
+}
+
+/* ---------------- 液态玻璃确认框 ---------------- */
+.mc-del-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 9998;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(20, 24, 44, .24);
+  -webkit-backdrop-filter: blur(7px);
+  backdrop-filter: blur(7px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .18s ease;
+}
+.mc-del-mask.open { opacity: 1; pointer-events: auto; }
+
+.mc-del-card {
+  width: min(420px, 100%);
+  padding: 26px 24px 20px;
+  border-radius: 26px;
+  border: 1px solid rgba(255, 255, 255, .86);
+  background:
+    linear-gradient(155deg, rgba(255, 255, 255, .82), rgba(255, 255, 255, .56) 52%, rgba(255, 255, 255, .46));
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  backdrop-filter: blur(26px) saturate(180%);
+  box-shadow:
+    0 30px 80px rgba(18, 22, 48, .26),
+    0 6px 18px rgba(18, 22, 48, .10),
+    inset 0 1px 0 rgba(255, 255, 255, .95),
+    inset 0 -1px 0 rgba(255, 255, 255, .35);
+  transform: scale(.92) translateY(10px);
+  opacity: 0;
+  transition: transform .26s cubic-bezier(.2, 1.25, .35, 1), opacity .18s ease;
+}
+.mc-del-mask.open .mc-del-card { transform: scale(1) translateY(0); opacity: 1; }
+.mc-del-card:focus { outline: none; }
+
+.mc-del-ico {
+  width: 48px;
+  height: 48px;
+  margin: 0 auto 14px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #b64a43;
+  background: radial-gradient(circle at 35% 25%, #fff, #fbe9e7 70%);
+  border: 1px solid rgba(214, 120, 112, .35);
+  box-shadow: 0 6px 16px rgba(182, 74, 67, .14), inset 0 1px 0 #fff;
+}
+.mc-del-ico svg { width: 22px; height: 22px; }
+
+#mc-del-title {
+  margin: 0 0 8px;
+  text-align: center;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: .2px;
+  color: var(--mc-text);
+  line-height: 1.45;
+}
+.mc-del-name {
+  margin: 0 auto 10px;
+  max-width: 100%;
+  width: fit-content;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--mc-accent);
+  background: var(--mc-accent-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mc-del-hint {
+  margin: 0 auto 20px;
+  max-width: 320px;
+  text-align: center;
+  text-wrap: balance;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--mc-text-muted);
+}
+.mc-del-actions {
+  display: flex;
+  gap: 10px;
+}
+.mc-del-actions button {
+  flex: 1 1 0;
+  height: 44px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mc-del-actions button:focus { outline: none; }
+.mc-del-actions button:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--mc-accent) 65%, transparent);
+  outline-offset: 3px;
+}
+.mc-del-cancel {
+  border: 1px solid var(--mc-border);
+  background: rgba(255, 255, 255, .6);
+  color: var(--mc-text);
+}
+.mc-del-cancel:hover { background: #fff; border-color: color-mix(in srgb, var(--mc-accent) 35%, var(--mc-border)); }
+.mc-del-confirm {
+  border: 1px solid rgba(190, 84, 76, .55);
+  background: linear-gradient(180deg, #d8786f, #c25750);
+  color: #fff;
+  box-shadow: 0 8px 18px rgba(182, 74, 67, .24), inset 0 1px 0 rgba(255, 255, 255, .35);
+}
+.mc-del-confirm:hover { filter: brightness(1.04); }
+.mc-del-confirm:disabled { opacity: .6; cursor: wait; }
+
+/* 删除失败/离线提示：底部浮一条，不打断当前页面 */
+.mc-history-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+  z-index: 9999;
+  transform: translate(-50%, 8px);
+  padding: 10px 16px;
+  border-radius: 12px;
+  font-size: 13px;
+  color: #fff;
+  background: rgba(32, 36, 52, .9);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 10px 26px rgba(20, 24, 40, .24);
+  opacity: 0;
+  transition: opacity .18s, transform .22s;
+  pointer-events: none;
+  max-width: calc(100vw - 32px);
+  text-align: center;
+}
+.mc-history-toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+@media (max-width: 768px) {
+  .rec-row { gap: 8px; }
+  .rec-row .item { padding: 14px 16px; border-radius: 20px; }
+  .rec-row .item:hover { border-radius: 20px; }
+  .rec-ghost .rec-item { padding: 14px 16px; border-radius: 20px !important; }
+  .rec-del { width: 40px; height: 40px; }
+  .rec-del svg { width: 18px; height: 18px; }
+  .mc-del-card { padding: 24px 20px 18px; border-radius: 24px; }
+  .mc-del-actions button { height: 46px; }
+  .mc-history-toast { bottom: calc(78px + env(safe-area-inset-bottom, 0px)); }
+}

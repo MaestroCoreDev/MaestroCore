@@ -1,0 +1,288 @@
+/* ============================================================
+   MaestroCore · 流光溢彩（最高级隐藏主题）
+   只有 data-theme="流光" 时才生效，其它主题一点页面都不影响。
+   结构：
+   - body::before 一圈超大 conic 渐变，慢速旋转 + 呼吸，做背景流光
+   - .card 边框自己跑光（渐变边框 + 外发光）
+   - 主色文字/按钮有金属渐变扫光
+   全部只动视觉，不碰布局、不碰交互层级。
+   ============================================================ */
+
+html[data-theme="流光"] {
+  --aura-c1: #ff9d6e;
+  --aura-c2: #ffd76e;
+  --aura-c3: #7ef0c0;
+  --aura-c4: #7ac8ff;
+  --aura-c5: #b48cff;
+  --aura-c6: #ff8ad4;
+  /* 背景流光、品牌字、环境光统一用这一组：紫 / 蓝 / 品红 / 玫红，不掺绿和棕 */
+  --aura-g1: #7c3aed;
+  --aura-g2: #3b5bdb;
+  --aura-g3: #a21caf;
+  --aura-g4: #db2777;
+}
+
+/* ---------- 背景流光 ----------
+   淡彩背景就保持淡彩，不要再加饱和度。颜色和以前一样（#c3b2fd 这一套），
+   只是整块慢慢转，一直有流动感。
+   不用 blur、不叠第二层——那两样每帧重算，之前卡就是卡在这里。
+*/
+html[data-theme="流光"] body {
+  background: var(--mc-bg, #F7F6FF);
+}
+
+html[data-theme="流光"] body::before {
+  content: "";
+  position: fixed;
+  inset: -60%;              /* 要转的，留够余量，不然转到 45° 会露出四角直边 */
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(58% 44% at 18% 0%, rgba(255, 255, 255, .94), rgba(255, 255, 255, .48) 58%, rgba(255, 255, 255, .10) 100%),
+    conic-gradient(from 0deg,
+      #c3b2fd, #a9c1fb, #e2b4f2, #f8bcd9,
+      #a9c1fb, #c3b2fd);
+  opacity: .40;
+  animation: mcAuraSpin 24s linear infinite;
+  will-change: transform;
+}
+
+/* 动画关掉时保留静态渐变，不要乱晃（尊重设置页“动画”开关） */
+html[data-theme="流光"][data-anim="off"] body::before,
+html[data-theme="流光"][data-anim="off"] .nav::after,
+html[data-theme="流光"][data-anim="off"] .island .amb,
+html[data-theme="流光"][data-anim="off"] .card,
+html[data-theme="流光"][data-anim="off"] .brand,
+html[data-theme="流光"][data-anim="off"] .brand span,
+html[data-theme="流光"][data-anim="off"] .btn-primary {
+  animation: none !important;
+}
+
+/* ---------- 卡片：跑光边框 + 呼吸外发光 ----------
+   里面那层白要够实（.95），不然彩虹边框底色会透出 10%，整张卡泛出一层绿。 */
+html[data-theme="流光"] .card {
+  position: relative;
+  border: 1px solid transparent;
+  background:
+    linear-gradient(rgba(255, 255, 255, .95), rgba(255, 255, 255, .93)) padding-box,
+    linear-gradient(120deg,
+      var(--aura-c1), var(--aura-c2), var(--aura-c3),
+      var(--aura-c4), var(--aura-c5), var(--aura-c6), var(--aura-c1)) border-box;
+  background-size: 100% 100%, 300% 300%;
+  animation: mcAuraFlow 14s linear infinite, mcAuraBreath 7s ease-in-out infinite;
+  box-shadow:
+    0 10px 34px rgba(139, 92, 246, .10),
+    0 2px 8px rgba(122, 200, 255, .10),
+    inset 0 1px 0 rgba(255, 255, 255, .85);
+}
+
+/* ---------- 主色元素：金属扫光（只给标题和品牌字，别乱涂控件） ---------- */
+html[data-theme="流光"] .brand,
+html[data-theme="流光"] .brand span,
+html[data-theme="流光"] h1 {
+  background-image: linear-gradient(100deg,
+    #5b21b6 0%, #1d4ed8 22%, #4338ca 44%,
+    #a21caf 66%, #be185d 88%, #5b21b6 100%);
+  background-size: 260% 100%;
+  animation: mcAuraSweep 9s ease-in-out infinite;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+/* 左上角品牌字：同样紫 / 蓝 / 品红 / 玫红，渐变跨度压到 140%，
+   一眼能同时看到紫→蓝→品红→玫红；位置一路推，推满 350% 正好是整数块，
+   接回去完全无痕（首尾同色 + 重复平铺）。 */
+html[data-theme="流光"] .brand,
+html[data-theme="流光"] .brand span {
+  background-image: linear-gradient(100deg,
+    #6d28d9 0%, #3730a3 18%, #3b5bdb 36%,
+    #a21caf 58%, #db2777 80%, #6d28d9 100%);
+  background-size: 140% 100%;
+  background-repeat: repeat-x;
+  animation: mcAuraTextFlow 11s linear infinite;
+}
+
+/* 主按钮：渐变底 + 白字（字不能被 background-clip:text 裁掉） */
+html[data-theme="流光"] .btn-primary {
+  -webkit-text-fill-color: #fff;
+  color: #fff;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  background-image: linear-gradient(100deg,
+    #a97bff 0%, #7ac8ff 30%, #7ef0c0 52%, #ffd76e 74%, #ff8ad4 92%, #a97bff 100%);
+  background-size: 260% 100%;
+  border: none;
+  box-shadow: 0 8px 24px rgba(139, 92, 246, .28), inset 0 1px 0 rgba(255, 255, 255, .45);
+}
+
+/* 普通按钮：淡紫描边的小玻璃，别跟着渐变字一起被裁掉 */
+html[data-theme="流光"] .btn {
+  background: linear-gradient(135deg, rgba(255, 255, 255, .96), rgba(243, 240, 255, .92));
+  border: 1px solid rgba(139, 92, 246, .28);
+  color: var(--mc-text, #241F3A);
+  -webkit-text-fill-color: currentColor;
+  background-clip: padding-box;
+  box-shadow: 0 4px 14px rgba(139, 92, 246, .10);
+}
+
+html[data-theme="流光"] .btn:hover {
+  border-color: rgba(139, 92, 246, .5);
+  box-shadow: 0 6px 20px rgba(139, 92, 246, .18);
+}
+
+/* ---------- 顶栏、岛：环境光自适应玻璃（Ambient Adaptive Glass） ----------
+   光不是从主题色里拿深紫，而是拿**背景那套淡彩**（#c3b2fd / #a9c1fb / #e2b4f2 / #f8bcd9），
+   再压到很低的浓度——玻璃看起来就是背景被吸进来，而不是自己发光。
+   光层静止，只跟着主题换色；玻璃里跑动画会每帧重算背景模糊，很卡。 */
+html[data-theme="流光"] .nav,
+html[data-theme="流光"] .island {
+  background: rgba(255, 255, 255, .52);
+  border-color: rgba(255, 255, 255, .84);
+  backdrop-filter: blur(22px) saturate(150%) brightness(1.03);
+  -webkit-backdrop-filter: blur(22px) saturate(150%) brightness(1.03);
+  box-shadow:
+    0 8px 26px rgba(163, 140, 220, .14),
+    inset 0 1px 0 rgba(255, 255, 255, .92);
+}
+
+html[data-theme="流光"] .nav::after {
+  content: "";
+  position: absolute;
+  inset: -30% -8%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(46% 130% at 14% 46%, rgba(195, 178, 253, .30), transparent 72%),
+    radial-gradient(34% 120% at 44% 40%, rgba(226, 180, 242, .26), transparent 74%),
+    radial-gradient(40% 130% at 82% 54%, rgba(248, 188, 217, .28), transparent 72%);
+  filter: blur(14px);
+  opacity: .55;
+}
+
+html[data-theme="流光"] .island .amb {
+  opacity: .6;
+  background:
+    radial-gradient(54% 150% at 12% 30%, rgba(195, 178, 253, .30), transparent 70%),
+    radial-gradient(40% 130% at 52% 70%, rgba(169, 193, 251, .24), transparent 72%),
+    radial-gradient(46% 140% at 86% 40%, rgba(248, 188, 217, .28), transparent 70%);
+}
+
+/* 徽标前的方块也带上流光 */
+html[data-theme="流光"] .brand::before {
+  background: linear-gradient(135deg, var(--aura-c5), var(--aura-c4), var(--aura-c3));
+  box-shadow: 0 6px 18px rgba(139, 92, 246, .35);
+  animation: mcAuraHue 10s linear infinite;
+}
+
+/* ---------- 主题小圆点 ----------
+   只让“流光溢彩”那一格自己转彩虹（它的 accent 本来就是渐变，脚本直接写进 inline style），
+   别的主题小圆点保持自己原来的颜色，不然整张列表一水儿彩虹，看不出区别 */
+html[data-theme="流光"] .theme-item.on .swatch {
+  background-size: 200% 200% !important;
+  animation: mcAuraFlow 8s linear infinite;
+}
+
+/* ---------- 关键帧 ---------- */
+@keyframes mcAuraSpin {
+  from { transform: rotate(0deg) scale(1.02); }
+  50%  { transform: rotate(180deg) scale(1.08); }
+  to   { transform: rotate(360deg) scale(1.02); }
+}
+
+/* 背景：往左推一整块，首尾同色，所以接回去看不出跳 */
+@keyframes mcAuraSlide {
+  from { transform: translate3d(0, 0, 0); }
+  to   { transform: translate3d(-50%, 0, 0); }
+}
+
+@keyframes mcAuraFlow {
+  0%   { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+@keyframes mcAuraSweep {
+  0%   { background-position: 0% 50%; }
+  50%  { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+/* 品牌字：单向往右推；140% 的块推 350% 正好挪两整块，接回去无缝 */
+@keyframes mcAuraTextFlow {
+  from { background-position: 0% 50%; }
+  to   { background-position: 350% 50%; }
+}
+
+@keyframes mcAuraBreath {
+  0%, 100% { box-shadow: 0 10px 34px rgba(139, 92, 246, .10), 0 2px 8px rgba(122, 200, 255, .10), inset 0 1px 0 rgba(255,255,255,.85); }
+  50%      { box-shadow: 0 14px 44px rgba(139, 92, 246, .22), 0 4px 14px rgba(126, 240, 192, .16), inset 0 1px 0 rgba(255,255,255,.95); }
+}
+
+@keyframes mcAuraHue {
+  from { filter: hue-rotate(0deg); }
+  to   { filter: hue-rotate(360deg); }
+}
+
+/* 系统开了“减少动态效果”，一律静止 */
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme="流光"] body::before,
+  html[data-theme="流光"] body::after,
+  html[data-theme="流光"] .nav::after,
+  html[data-theme="流光"] .island .amb,
+  html[data-theme="流光"] .card,
+  html[data-theme="流光"] .brand,
+  html[data-theme="流光"] .brand span,
+  html[data-theme="流光"] h1,
+  html[data-theme="流光"] .btn-primary,
+  html[data-theme="流光"] .brand::before,
+  html[data-theme="流光"] .theme-item .swatch {
+    animation: none !important;
+  }
+}
+
+/* ---------- 更新说明弹窗 / 设置页版本记录：流光下也吃彩虹 ---------- */
+html[data-theme="流光"] .mc-rel-card {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(rgba(255, 255, 255, .93), rgba(255, 255, 255, .9)) padding-box,
+    linear-gradient(120deg,
+      var(--aura-c1), var(--aura-c2), var(--aura-c3),
+      var(--aura-c4), var(--aura-c5), var(--aura-c6), var(--aura-c1)) border-box;
+  background-size: 100% 100%, 300% 300%;
+  animation: mcAuraFlow 14s linear infinite;
+  box-shadow:
+    0 26px 64px rgba(139, 92, 246, .16),
+    0 2px 10px rgba(122, 200, 255, .12),
+    inset 0 1px 0 rgba(255, 255, 255, .9);
+}
+html[data-theme="流光"] .mc-rel-card::before {
+  background: linear-gradient(90deg,
+    var(--aura-c1), var(--aura-c2), var(--aura-c3),
+    var(--aura-c4), var(--aura-c5), var(--aura-c6), var(--aura-c1));
+}
+html[data-theme="流光"] .mc-rel-title {
+  background-image: linear-gradient(100deg,
+    #5b21b6 0%, #1d4ed8 22%, #4338ca 44%,
+    #a21caf 66%, #be185d 88%, #5b21b6 100%);
+  background-size: 260% 100%;
+  animation: mcAuraSweep 9s ease-in-out infinite;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+html[data-theme="流光"] .mc-rel-dot {
+  background: linear-gradient(135deg, var(--aura-c5), var(--aura-c4));
+}
+html[data-theme="流光"] .mc-rel-ver {
+  background: var(--mc-accent-soft);
+  color: var(--mc-accent);
+}
+html[data-theme="流光"][data-anim="off"] .mc-rel-card {
+  animation: none;
+}
+html[data-theme="流光"][data-anim="off"] .mc-rel-title {
+  animation: none;
+}
+

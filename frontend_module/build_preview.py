@@ -20,7 +20,7 @@ FRONTEND = ROOT / "frontend_module"
 OUT = FRONTEND / "_offline"
 HISTORY = ROOT / "history"
 
-PAGES = ["index.html", "history.html", "record.html", "metronome.html", "settings.html"]
+PAGES = ["index.html", "history.html", "record.html", "metronome.html", "settings.html", "account.html"]
 
 
 def load(path, default=None):
@@ -106,7 +106,6 @@ def build(data):
     for name in PAGES:
         html = (FRONTEND / name).read_text(encoding="utf-8")
         html = html.replace('href="/theme.css"', 'href="theme.css"')
-        html = html.replace('<script src="assets/island.js">', inject + '<script src="assets/island.js">')
         # 版本号最后加，否则上面的截图注入会匹配不上
         html = re.sub(
             r'(href|src)="(assets/[^"]+|theme\.css)"',
@@ -138,9 +137,14 @@ def build(data):
             'else{d.setAttribute("data-theme",t)}'
             '}catch(e){}</script>\n'
         )
-        html = html.replace("<head>", "<head>\n" + early, 1)
+        # MC_PREVIEW 必须最先注入：登录守卫 auth-guard.js 一读到它就放行，
+        # 不然离线预览会被当成“没登录”直接跳账号页
+        # 编码声明必须排在最前面：历史数据越来越多以后，inject 会把原来的
+        # <meta charset> 顶到 1024 字节之外，浏览器就先按系统 GBK 解 inline
+        # JSON，预览里的中文曲名全变乱码。这里先补一个 charset 再塞数据。
+        html = html.replace("<head>", '<head>\n<meta charset="utf-8">\n' + inject + early, 1)
         html = html.replace('<script src="assets/island.js">',
-                            inject + '<script src="assets/preview_state.js"></script>\n'
+                            '<script src="assets/preview_state.js"></script>\n'
                             '<script src="assets/island.js">', 1)
         (OUT / name).write_text(html, encoding="utf-8")
 

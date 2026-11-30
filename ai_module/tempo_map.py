@@ -101,8 +101,22 @@ def _barlines(gray, y0, y1, min_gap=100):
 
 def _ocr(gray_or_path):
     """返回 [{text, x0, y0, x1, y1}]"""
+    import os
     engine = _ocr_engine()
-    res, _ = engine(gray_or_path if isinstance(gray_or_path, str) else _to_bgr(gray_or_path))
+    tmp = None
+    if isinstance(gray_or_path, str):
+        src = gray_or_path
+    else:
+        tmp = _to_bgr(gray_or_path)   # 以前每裁一块就跑一次临时 PNG，从不删，跑一页攒几十个垃圾
+        src = tmp
+    try:
+        res, _ = engine(src)
+    finally:
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
     items = []
     for box, text, score in (res or []):
         xs = [p[0] for p in box]
@@ -115,28 +129,36 @@ def _ocr(gray_or_path):
     return items
 
 
-def _page_ocr(path):
-    """整页 OCR 结果按文件（大小+修改时间）缓存到 temp_debug\\ocr_cache。
-
-    全页 OCR 一页要 20 秒上下，同一张图重复跑（比如识别完再生成网页）没必要重来。
-    """
+def _file_digest(path):
+    """按文件内容算缓存键。以前用 size+mtime，但矫正图每跑一次都会重写、mtime 变，
+    同一张谱子第二次识别也永远命不中缓存，等于每次都要重跑整页 OCR。"""
     import hashlib
+    h = hashlib.md5()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()[:16]
+
+
+def _page_ocr(path):
+    """整页 OCR 结果按图片内容缓存到 temp_debug\\ocr_cache。
+
+    全页 OCR 一页要 20 秒上下，同一张图重复跑（比如识别完再生成网页、或同一张谱再识别一次）没必要重来。
+    """
     import json
     import os
     full = os.path.abspath(str(path))
     try:
-        st = os.stat(full)
+        digest = _file_digest(full)
     except OSError:
         return _ocr(str(path))
-    key = f"{full}|{st.st_size}|{int(st.st_mtime)}"
-    digest = hashlib.md5(key.encode("utf-8")).hexdigest()[:16]
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     cache_dir = os.path.join(root, "temp_debug", "ocr_cache")
     cache_file = os.path.join(cache_dir, f"page_{digest}.json")
     try:
         with open(cache_file, "r", encoding="utf-8") as f:
             data = json.load(f)
-        if isinstance(data, list) and data:
+        if isinstance(data, list):
             return data
     except (OSError, ValueError):
         pass
@@ -151,9 +173,11 @@ def _page_ocr(path):
 
 
 def _to_bgr(gray):
+    import os
     import tempfile
     from PIL import Image
-    p = tempfile.mktemp(suffix=".png")
+    fd, p = tempfile.mkstemp(suffix=".png")   # mkstemp 占住文件名，别用 mktemp 这种会撞名的写法
+    os.close(fd)
     Image.fromarray(gray).save(p)
     return p
 
@@ -181,15 +205,12 @@ def _rest_count(gray, a, b, y0):
 
 
 def _cache_path(kind, path):
-    import hashlib
     import os
     full = os.path.abspath(str(path))
     try:
-        st = os.stat(full)
+        digest = _file_digest(full)
     except OSError:
         return None
-    key = f"{full}|{st.st_size}|{int(st.st_mtime)}"
-    digest = hashlib.md5(key.encode("utf-8")).hexdigest()[:16]
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     return os.path.join(root, "temp_debug", f"{kind}_cache", f"{kind}_{digest}.json")
 

@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-glass="liquid" data-anim="on">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MaestroCore · 账号</title>
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="assets/base.css">
+<link rel="stylesheet" href="assets/island.css">
+<link rel="stylesheet" href="assets/aura.css">
+<link rel="stylesheet" href="assets/release.css">
+<link rel="icon" href="assets/img/favicon.ico">
+<style>
+.acc-field { display:flex; flex-direction:column; gap:8px; margin-bottom:14px; }
+.acc-field label { font-size:13px; color:var(--mc-text-muted); }
+.acc-field input {
+  height:46px; border-radius:12px; border:1px solid var(--mc-line, #e6e7ec);
+  background:rgba(255,255,255,.7); padding:0 14px; font-size:15px; color:var(--mc-text, #23252b);
+  outline:none; transition:border-color .16s ease, box-shadow .16s ease;
+}
+.acc-field input:focus {
+  border-color:var(--mc-accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--mc-accent) 14%, transparent);
+}
+.acc-actions { display:flex; gap:10px; margin-top:6px; }
+.acc-actions .btn-primary { flex:1 1 auto; }
+.acc-hint { font-size:12.5px; color:var(--mc-text-muted); margin-top:10px; line-height:1.7; }
+.acc-msg { font-size:13.5px; margin-top:12px; min-height:20px; }
+.acc-msg.ok { color:var(--mc-accent); }
+.acc-msg.err { color:#d14343; }
+
+.acc-who { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.acc-who .avatar {
+  width:52px; height:52px; border-radius:26px; display:flex; align-items:center; justify-content:center;
+  background:color-mix(in srgb, var(--mc-accent) 16%, #fff); color:var(--mc-accent); font-size:20px; font-weight:600;
+}
+.acc-who .meta { flex:1 1 auto; min-width:0; }
+.acc-who .meta b { display:block; font-size:17px; }
+.acc-who .meta span { font-size:12.5px; color:var(--mc-text-muted); }
+@media (max-width: 768px) {
+  .acc-actions { flex-direction:column; }
+}
+.seg-tabs { display:flex; gap:8px; margin-bottom:16px; }
+.seg-tab {
+  flex:1 1 0; height:42px; border-radius:12px; border:1px solid var(--mc-line, #e6e7ec);
+  background:rgba(255,255,255,.7); color:var(--mc-text-muted); font-size:14px; cursor:pointer;
+  transition:transform .1s ease, background .16s ease, color .16s ease, border-color .16s ease;
+}
+.seg-tab.on {
+  color:var(--mc-accent); font-weight:600;
+  border-color:color-mix(in srgb, var(--mc-accent) 45%, transparent);
+  background:color-mix(in srgb, var(--mc-accent) 14%, #fff);
+}
+.seg-tab:active { transform:scale(.96); }
+.who-badge {
+  font-size:12px; padding:5px 10px; border-radius:10px; color:var(--mc-accent);
+  background:color-mix(in srgb, var(--mc-accent) 14%, #fff);
+  border:1px solid color-mix(in srgb, var(--mc-accent) 30%, transparent);
+}
+
+/* 玻璃 Toast */
+.mc-toast {
+  position:fixed; left:50%; top:24px; transform:translate(-50%,-14px) scale(.96);
+  z-index:9999; max-width:min(88vw, 460px);
+  padding:14px 20px; border-radius:16px; font-size:14px; line-height:1.65;
+  color:var(--mc-text, #23252b); text-align:center;
+  background:rgba(255,255,255,.62);
+  -webkit-backdrop-filter:blur(18px) saturate(170%);
+  backdrop-filter:blur(18px) saturate(170%);
+  border:1px solid rgba(255,255,255,.72);
+  box-shadow:0 12px 40px rgba(24,30,60,.16), inset 0 1px 0 rgba(255,255,255,.9);
+  opacity:0; pointer-events:none;
+  transition:opacity .24s ease, transform .28s cubic-bezier(.34,.06,.2,1);
+}
+.mc-toast.show { opacity:1; transform:translate(-50%,0) scale(1); }
+.mc-toast b { color:var(--mc-accent); }
+</style>
+<link rel="stylesheet" href="assets/mobile.css">
+</head>
+<body data-page="account" data-island="off">
+
+<nav class="nav">
+  <div class="brand">MaestroCore</div>
+  <div class="nav-links">
+    <a href="index.html">识别</a>
+    <a href="history.html">历史</a>
+    <a href="metronome.html">节拍器</a>
+    <a href="settings.html">设置</a>
+    <a href="account.html" class="active">账号</a>
+  </div>
+  <div class="nav-right"><span class="chip" id="status">未登录</span></div>
+</nav>
+
+<div class="page">
+  <h1>账号</h1>
+  <p class="sub">登录之后，历史记录、识别结果都跟着账号走，换设备也一样。</p>
+
+  <div class="card" id="card-login">
+    <div class="card-head">
+      <h2 id="card-title">登录</h2>
+      <span class="hint">用户名 + 密码，没有验证码</span>
+    </div>
+
+    <div class="seg-tabs">
+      <button class="seg-tab on" type="button" data-tab="login">登录</button>
+      <button class="seg-tab" type="button" data-tab="register">注册</button>
+    </div>
+
+    <div class="acc-field">
+      <label for="username">用户名</label>
+      <input id="username" type="text" maxlength="20" placeholder="2–20 个字符，中英文都行" autocomplete="username">
+    </div>
+
+    <div class="acc-field">
+      <label for="password">密码</label>
+      <input id="password" type="password" maxlength="60" placeholder="至少 6 位" autocomplete="current-password">
+    </div>
+
+    <div class="acc-actions">
+      <button class="btn-primary" id="btn-go" type="button">登录</button>
+      <button class="btn-ghost" id="btn-cancel-add" type="button" style="display:none">返回当前账号</button>
+    </div>
+
+    <p class="acc-hint" id="tip">注册时如果用户名已经被别人用过，会直接提示“该账号已被使用”。</p>
+    <p class="acc-msg" id="msg"></p>
+  </div>
+
+  <div class="card" id="card-user" style="display:none">
+    <div class="acc-who">
+      <div class="avatar" id="avatar">M</div>
+      <div class="meta">
+        <b id="who-name">—</b>
+        <span id="who-sub">—</span>
+      </div>
+      <span class="who-badge" id="who-badge" style="display:none"></span>
+      <button class="btn-ghost" id="btn-add" type="button">登录其他账号</button>
+      <button class="btn-ghost" id="btn-logout" type="button">退出登录</button>
+    </div>
+  </div>
+
+  <div class="card" id="card-switch" style="display:none">
+    <div class="card-head"><h2>本机账号</h2><span class="hint">登过的都记着，点一下就能切，不用再输密码</span></div>
+    <div class="acc-switch-list" id="switch-list"></div>
+    <p class="acc-hint">切换只换当前身份，历史记录和主题都跟着各账号走；令牌失效的那条会标出来，重新登一次就行。</p>
+  </div>
+</div>
+
+<script src="assets/island.js"></script>
+<script src="assets/app.js"></script>
+<script src="assets/account.js"></script>
+<script src="assets/release.js"></script>
+</body>
+</html>

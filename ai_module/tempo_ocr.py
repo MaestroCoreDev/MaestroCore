@@ -38,10 +38,11 @@ _engine = None
 
 
 def _get_engine():
+    """和 tempo_map 共用同一个 RapidOCR 实例：各建一个等于把模型加载两遍。"""
     global _engine
     if _engine is None:
-        from rapidocr_onnxruntime import RapidOCR
-        _engine = RapidOCR()
+        from tempo_map import _ocr_engine
+        _engine = _ocr_engine()
     return _engine
 
 
@@ -58,6 +59,15 @@ def _ocr(path):
             "y0": float(min(ys)), "y1": float(max(ys)),
         })
     return items
+
+
+def _page_items(path):
+    """整页 OCR 走 tempo_map 的那份内容缓存，别再重复 OCR 一遍。"""
+    try:
+        from tempo_map import _page_ocr
+        return _page_ocr(str(path))
+    except Exception:  # noqa: BLE001
+        return _ocr(str(path))
 
 
 def _ocr_digits_near(image, item, label="", tmp_dir=None):
@@ -122,7 +132,7 @@ def page_text(image_path, max_items=14):
     image = Image.open(image_path)
     height = image.height
     items = []
-    for item in _ocr(image_path):
+    for item in _page_items(image_path):
         text = item["text"].strip()
         if len(text) < 2:
             continue
@@ -147,7 +157,7 @@ def detect_tempos(image_path, summary, debug=False):
     image = Image.open(image_path).convert("RGB")
 
     measures = [m for m in summary.get("measures", []) if m.get("imgpos")]
-    items = _ocr(image_path)
+    items = _page_items(image_path)
 
     found = []
     for item in items:

@@ -116,6 +116,21 @@ THEMES = {
         "success": "#5C9873",
         "warning": "#C58C3E",
         "danger": "#B94F4A",
+    },    # 最高级隐藏主题：底色仍是浅色可读的，真正的“流光”效果在 assets/aura.css 里做
+    "流光": {
+        "bg": "#F7F6FF",
+        "surface": "#FFFFFF",
+        "surface_alt": "#F3F0FF",
+        "text": "#241F3A",
+        "text_muted": "#7C7395",
+        "accent": "#8B5CF6",
+        "accent_hover": "#7C4DEB",
+        "accent_soft": "#F0E9FF",
+        "on_accent": "#FFFFFF",
+        "border": "#E3DBFA",
+        "success": "#3FB98A",
+        "warning": "#D79B3F",
+        "danger": "#D2537A",
     },
 }
 
