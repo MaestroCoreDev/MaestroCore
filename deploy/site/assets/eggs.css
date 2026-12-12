@@ -1,0 +1,845 @@
+/* ============================================================
+   MaestroCore · 彩蛋视觉
+   1) 右侧悬浮的每日运势按钮 + 玻璃运势卡 + 100 分的全屏金光
+   2) 愚人节逃跑按钮 + 白旗投降
+   3) 四套彩蛋主题的特殊效果（鎏金 / 愚人节限定 / 极客绿 / 癫狂升降号）
+   只动视觉，不碰布局、不碰识别流程。
+   ============================================================ */
+
+/* ---------------- 每日运势：右侧悬浮按钮 ---------------- */
+.mc-fortune {
+  position: fixed;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, .72);
+  background: linear-gradient(150deg, rgba(255, 255, 255, .82), rgba(255, 255, 255, .55));
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  box-shadow: 0 8px 22px rgba(120, 140, 200, .18), inset 0 1px 0 rgba(255, 255, 255, .9);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 900;
+  padding: 0;
+  font-size: 20px;
+  line-height: 1;
+  transition: transform .2s cubic-bezier(.2, 1.4, .35, 1), box-shadow .25s;
+  animation: mcFortuneBreath 3.6s ease-in-out infinite;
+}
+/* 悬停只提亮，不改尺寸：之前那个 scale 在缩放过渡里看着像“反着来”，干脆不动大小 */
+button.mc-fortune:hover,
+.mc-fortune:hover {
+  transform: translateY(-50%) !important;
+  background: linear-gradient(150deg, rgba(255, 255, 255, .88), rgba(255, 255, 255, .62));
+  border-color: rgba(255, 255, 255, .9);
+  box-shadow: 0 10px 26px rgba(120, 140, 200, .26), inset 0 1px 0 #fff;
+}
+/* 按下也一样，别让全局 button:active 把它按回原位再弹 */
+button.mc-fortune:active,
+.mc-fortune:active {
+  transform: translateY(-50%) !important;
+}
+.mc-fortune::after {          /* 淡淡的呼吸光晕 */
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  z-index: -1;
+  background: radial-gradient(circle, rgba(160, 190, 255, .35), transparent 70%);
+  opacity: .5;
+  animation: mcFortuneHalo 3.6s ease-in-out infinite;
+}
+@keyframes mcFortuneBreath {
+  0%, 100% { box-shadow: 0 8px 22px rgba(120, 140, 200, .18), inset 0 1px 0 rgba(255, 255, 255, .9); }
+  50%      { box-shadow: 0 10px 30px rgba(120, 140, 200, .30), inset 0 1px 0 rgba(255, 255, 255, .95); }
+}
+@keyframes mcFortuneHalo {
+  0%, 100% { transform: scale(.9); opacity: .35; }
+  50%      { transform: scale(1.12); opacity: .6; }
+}
+
+/* 运势卡：和主题里那些玻璃卡一套，但自己带典型的“命运感”排版 */
+.mc-fortune-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 940;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(24, 28, 40, .28);
+  backdrop-filter: blur(3px);
+}
+.mc-fortune-mask.on { display: flex; }
+.mc-fortune-card {
+  width: min(360px, 86vw);
+  padding: 26px 24px 22px;
+  border-radius: 22px;
+  text-align: center;
+  border: 1px solid rgba(255, 255, 255, .8);
+  background: linear-gradient(150deg, rgba(255, 255, 255, .92), rgba(255, 255, 255, .74));
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  box-shadow: 0 22px 56px rgba(70, 90, 150, .22), inset 0 1px 0 rgba(255, 255, 255, .95);
+}
+/* 每次打开都重新播一遍入场：动画放在 .in 上，JS 每次关掉再加回来，
+   不能写死在卡片本身上——卡片一直是 display:none，动画早就跑完了，点开就成死的 */
+.mc-fortune-card.in {
+  animation: mcFortuneIn .34s cubic-bezier(.2, 1.3, .35, 1) both;
+}
+@keyframes mcFortuneIn {
+  from { opacity: 0; transform: translateY(14px) scale(.94); }
+  to   { opacity: 1; transform: none; }
+}
+.mc-fortune-num {
+  font-size: 44px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: .5px;
+  background-image: linear-gradient(120deg, #5b6cf0, #8b5cf6 45%, #2fb6c9);
+  background-size: 180% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+.mc-fortune-text {
+  margin: 14px auto 0;
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: var(--mc-text, #1F2328);
+}
+.mc-fortune-close {
+  margin-top: 18px;
+  height: 36px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--mc-accent) 26%, transparent);
+  background: rgba(255, 255, 255, .9);
+  color: var(--mc-text);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+/* 100 分：全屏金光 */
+.mc-gold-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  pointer-events: none;
+  background:
+    radial-gradient(60% 55% at 50% 45%, rgba(255, 236, 170, .95), rgba(255, 196, 64, .55) 45%, transparent 74%),
+    linear-gradient(120deg, rgba(255, 213, 96, .55), rgba(255, 245, 205, .35));
+  opacity: 0;
+  animation: mcGoldFlash 1.9s ease-out forwards;
+}
+@keyframes mcGoldFlash {
+  0%   { opacity: 0; }
+  12%  { opacity: 1; }
+  55%  { opacity: .55; }
+  100% { opacity: 0; }
+}
+/* 金光里飞的碎片，纯 CSS */
+.mc-gold-flash::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(2px 2px at 12% 22%, #fff3c2, transparent 70%),
+    radial-gradient(3px 3px at 34% 62%, #ffe8a3, transparent 70%),
+    radial-gradient(2px 2px at 58% 18%, #fff7d6, transparent 70%),
+    radial-gradient(3px 3px at 74% 70%, #ffd76e, transparent 70%),
+    radial-gradient(2px 2px at 86% 34%, #fff3c2, transparent 70%),
+    radial-gradient(2px 2px at 22% 84%, #ffe9ae, transparent 70%),
+    radial-gradient(3px 3px at 66% 88%, #ffdf85, transparent 70%);
+  animation: mcGoldSparkle 1.6s ease-out forwards;
+}
+@keyframes mcGoldSparkle {
+  from { opacity: 0; transform: translateY(16px) scale(.9); }
+  40%  { opacity: 1; }
+  to   { opacity: 0; transform: translateY(-26px) scale(1.1); }
+}
+
+/* ---------------- 愚人节：全屏逃跑按钮 + 主题色白旗 ---------------- */
+#run.mc-fleeing {
+  position: fixed !important;
+  left: 0 !important;
+  top: 0 !important;
+  margin: 0 !important;
+  z-index: 930 !important;
+  animation: none !important;
+  transition: none !important;
+  will-change: transform;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  box-shadow:
+    0 14px 34px color-mix(in srgb, var(--mc-accent) 22%, rgba(18, 20, 32, .16)),
+    0 0 0 1px color-mix(in srgb, var(--mc-accent) 26%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, .55);
+}
+
+.mc-white-flag {
+  position: fixed;
+  left: max(18px, env(safe-area-inset-left, 0px));
+  bottom: max(18px, env(safe-area-inset-bottom, 0px));
+  z-index: 921;
+  height: 44px;
+  padding: 0 17px 0 13px;
+  display: none;
+  align-items: center;
+  gap: 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--mc-accent) 66%, transparent);
+  background: color-mix(in srgb, var(--mc-accent) 22%, var(--mc-surface, #fff));
+  color: var(--mc-accent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--mc-accent) 18%, transparent),
+    0 10px 28px color-mix(in srgb, var(--mc-accent) 20%, rgba(18, 20, 32, .18)),
+    0 0 18px color-mix(in srgb, var(--mc-accent) 26%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--mc-accent) 20%, transparent);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  animation: mcFlagUp .42s cubic-bezier(.2, 1.4, .35, 1) both;
+}
+.mc-white-flag.on { display: inline-flex; }
+.mc-white-flag svg {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  color: var(--mc-accent);
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--mc-accent) 55%, transparent));
+}
+.mc-white-flag span { line-height: 1; }
+.mc-white-flag:hover {
+  filter: brightness(1.08);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--mc-accent) 32%, transparent),
+    0 12px 32px color-mix(in srgb, var(--mc-accent) 26%, rgba(18, 20, 32, .18)),
+    0 0 26px color-mix(in srgb, var(--mc-accent) 36%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--mc-accent) 26%, transparent);
+}
+.mc-white-flag:active { filter: brightness(.96); }
+@keyframes mcFlagUp {
+  from { opacity: 0; transform: translateY(26px) scale(.96); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* ============================================================
+   四套彩蛋主题：皮肤 + 各自的对味特效
+   颜色全部来自 palette.py（--mc-*），这里只负责效果，不写死主色
+   ============================================================ */
+
+/* ---------------- 鎏金：米白宣纸 + 金箔细边 ----------------
+   之前那套满屏金光、通体渐变字太吵，改成「只在边上描金」：
+   卡片一条细金线、鼠标划过才有一道扫光，标题老老实实深墨色。 */
+html[data-theme="鎏金"] body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: .45;
+  background-image:
+    radial-gradient(1.5px 1.5px at 14% 84%, rgba(206, 160, 66, .55), transparent 70%),
+    radial-gradient(1.5px 1.5px at 42% 30%, rgba(232, 194, 110, .45), transparent 70%),
+    radial-gradient(2px 2px at 68% 66%, rgba(198, 148, 48, .40), transparent 70%),
+    radial-gradient(1.5px 1.5px at 88% 40%, rgba(238, 206, 138, .40), transparent 70%);
+  background-size: 460px 460px, 520px 520px, 640px 640px, 560px 560px;
+  animation: mcGoldDust 110s linear infinite;
+}
+html[data-theme="鎏金"] .card {
+  position: relative;
+  border: 1px solid rgba(192, 138, 16, .18);
+  background: linear-gradient(180deg, #FFFDF7, #FFF8E9);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .95),
+    0 10px 26px rgba(140, 105, 30, .07);
+}
+/* 卡片顶边一根金线，两头淡出 */
+html[data-theme="鎏金"] .card::before {
+  content: "";
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 0;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg,
+    transparent, rgba(192, 138, 16, .42) 16%,
+    rgba(255, 238, 176, .9) 50%, rgba(192, 138, 16, .42) 84%, transparent);
+}
+html[data-theme="鎏金"] .brand,
+html[data-theme="鎏金"] .brand span,
+html[data-theme="鎏金"] h1 {
+  background: none;
+  animation: none;
+  color: #3A2A0C;
+  -webkit-text-fill-color: currentColor;
+  letter-spacing: .01em;
+}
+html[data-theme="鎏金"] .btn-primary {
+  color: #fff;
+  -webkit-text-fill-color: #fff;
+  border: none;
+  background-image: linear-gradient(180deg, #CFA03A, #B4810C);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 194, .55),
+    0 6px 16px rgba(160, 115, 10, .20);
+}
+html[data-theme="鎏金"] .nav {
+  background: rgba(255, 250, 238, .78);
+  border-bottom: 1px solid rgba(192, 138, 16, .16);
+}
+html[data-theme="鎏金"] .island {
+  background: rgba(255, 248, 228, .86);
+  border-color: rgba(192, 138, 16, .22);
+  box-shadow: 0 12px 30px rgba(140, 105, 30, .12), inset 0 1px 0 rgba(255, 255, 255, .9);
+}
+/* 愚人节那张彩虹卡还在用这两位移动 */
+@keyframes mcGoldBorder {
+  0%   { background-position: 0% 50%, 0% 50%; }
+  100% { background-position: 0% 50%, 200% 50%; }
+}
+@keyframes mcGoldDust {
+  0%   { background-position: 0 0, 0 0, 0 0, 0 0; }
+  100% { background-position: -40px -460px, 26px -520px, -18px -640px, 20px -560px; }
+}
+
+/* ---------------- 愚人节限定：彩纸屑往下落 + 卡片彩虹边 ---------------- */
+html[data-theme="愚人节限定"] body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(3px 3px at 14% 20%, #ff4d8d, transparent 72%),
+    radial-gradient(3px 3px at 34% 62%, #ffc24d, transparent 72%),
+    radial-gradient(3px 3px at 56% 34%, #4dd6ff, transparent 72%),
+    radial-gradient(3px 3px at 78% 74%, #7ce0b4, transparent 72%),
+    radial-gradient(3px 3px at 90% 28%, #ff8ad4, transparent 72%),
+    radial-gradient(3px 3px at 24% 92%, #9b8cff, transparent 72%);
+  background-size: 300px 300px, 340px 340px, 280px 280px, 320px 320px, 260px 260px, 360px 360px;
+  animation: mcConfetti 18s linear infinite;
+}
+html[data-theme="愚人节限定"] .card {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(rgba(255, 255, 255, .95), rgba(255, 246, 251, .94)) padding-box,
+    linear-gradient(120deg, #ff4d8d, #ffc24d, #4dd6ff, #7ce0b4, #b48cff, #ff4d8d) border-box;
+  background-size: 100% 100%, 320% 320%;
+  animation: mcGoldBorder 11s linear infinite;
+}
+html[data-theme="愚人节限定"] .brand::before {
+  background: linear-gradient(135deg, #ff4d8d, #ffc24d, #4dd6ff);
+  animation: mcFunHue 6s linear infinite;
+}
+html[data-theme="愚人节限定"] h1 {
+  animation: mcFunTilt 3.2s ease-in-out infinite;
+}
+@keyframes mcConfetti {
+  0%   { background-position: 0 0, 0 0, 0 0, 0 0, 0 0, 0 0; }
+  100% { background-position: 26px 300px, -22px 340px, 18px 280px, -30px 320px, 24px 260px, -16px 360px; }
+}
+@keyframes mcFunHue {
+  0%   { filter: hue-rotate(0deg); }
+  100% { filter: hue-rotate(360deg); }
+}
+@keyframes mcFunTilt {
+  0%, 100% { transform: rotate(-.6deg); }
+  50%      { transform: rotate(.6deg); }
+}
+
+/* ---------------- 极客绿：近黑底 + 荧光绿 + 数字雨 ---------------- */
+html[data-theme="极客绿"] {
+  color-scheme: dark;
+  /* 底色放在 html 上：body 只有一屏高，放 body 上滚到下面就断了，会留一条横线 */
+  background:
+    radial-gradient(120% 64% at 50% 0%, rgba(0, 255, 102, .10) 0%, transparent 62%),
+    linear-gradient(180deg, #040806 0%, #020403 100%);
+  background-attachment: fixed;
+  scrollbar-color: rgba(0, 255, 102, .18) #06100a;
+}
+html[data-theme="极客绿"] body {
+  background: transparent !important;
+}
+/* 首页那两张入口卡（紧跟谱面练习 / 拍照识别）在白底上会白字看不见，
+   暗色主题里必须点名压成暗底，不然标题直接消失 */
+html[data-theme="极客绿"] .shot,
+html[data-theme="极客绿"] .shot-main {
+  background: linear-gradient(180deg, rgba(0, 255, 102, .09), rgba(0, 255, 102, .02)), #07110a !important;
+  border-color: rgba(0, 255, 102, .24) !important;
+  color: var(--mc-text) !important;
+}
+html[data-theme="极客绿"] .shot:hover,
+html[data-theme="极客绿"] .shot-main:hover {
+  border-color: rgba(0, 255, 102, .5) !important;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, .5), 0 0 18px rgba(0, 255, 102, .16) !important;
+}
+html[data-theme="极客绿"] .shot-ico {
+  background: rgba(0, 255, 102, .14) !important;
+  color: #00FF66 !important;
+}
+html[data-theme="极客绿"] .shot-main .shot-ico {
+  background: #00FF66 !important;
+  color: #03150A !important;
+}
+html[data-theme="极客绿"] .shot-t { color: #e9fff2 !important; }
+html[data-theme="极客绿"] .shot-s { color: rgba(198, 255, 216, .62) !important; }
+
+/* 玻璃件统一压低成暗色，不然白卡片糊在黑底上一片刺眼 */
+html[data-theme="极客绿"] .card,
+html[data-theme="极客绿"] .nav,
+html[data-theme="极客绿"] .island,
+html[data-theme="极客绿"] .chip,
+html[data-theme="极客绿"] .badge,
+html[data-theme="极客绿"] .btn {
+  background: linear-gradient(160deg, rgba(10, 26, 17, .92), rgba(5, 14, 9, .88)) !important;
+  border-color: rgba(0, 255, 102, .22) !important;
+  box-shadow: 0 0 0 1px rgba(0, 255, 102, .06), 0 16px 38px rgba(0, 0, 0, .55),
+              inset 0 1px 0 rgba(0, 255, 102, .10) !important;
+  color: var(--mc-text);
+}
+html[data-theme="极客绿"] .btn {
+  color: var(--mc-text);
+  box-shadow: 0 0 12px rgba(0, 255, 102, .10), inset 0 0 0 1px rgba(0, 255, 102, .12) !important;
+}
+html[data-theme="极客绿"] .btn:hover {
+  border-color: rgba(0, 255, 102, .5) !important;
+  box-shadow: 0 0 18px rgba(0, 255, 102, .24) !important;
+}
+/* 主题列表：一行一块干净暗底，行与行之间留缝，别让阴影糊在一起 */
+html[data-theme="极客绿"] .theme-item {
+  background: #06100a !important;
+  border-color: rgba(0, 255, 102, .16) !important;
+  box-shadow: none !important;
+}
+html[data-theme="极客绿"] .theme-item .swatch {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .12);
+}
+/* 选中的那一条：亮绿描边 + 勾，一眼能认出来 */
+html[data-theme="极客绿"] .theme-item.on {
+  background: linear-gradient(160deg, rgba(0, 255, 102, .20), rgba(0, 255, 102, .06)) !important;
+  border-color: #00FF66 !important;
+  box-shadow: 0 0 0 1px rgba(0, 255, 102, .30) inset, 0 0 20px rgba(0, 255, 102, .22) !important;
+  color: #eafff2;
+}
+html[data-theme="极客绿"] .theme-item.on::after {
+  content: "✓";
+  margin-left: auto;
+  padding-right: 4px;
+  color: #00FF66;
+  font-weight: 700;
+}
+html[data-theme="极客绿"] .btn-primary {
+  color: #03150A !important;
+  -webkit-text-fill-color: #03150A !important;
+  border: 1px solid rgba(0, 255, 102, .5) !important;
+  background: linear-gradient(100deg, #00e25a, #6cffa8 48%, #00cc55) !important;
+  box-shadow: 0 0 22px rgba(0, 255, 102, .35), inset 0 1px 0 rgba(255, 255, 255, .4) !important;
+}
+html[data-theme="极客绿"] input,
+html[data-theme="极客绿"] textarea,
+html[data-theme="极客绿"] select,
+html[data-theme="极客绿"] .input {
+  background: rgba(2, 10, 6, .9) !important;
+  border-color: rgba(0, 255, 102, .24) !important;
+  color: var(--mc-text) !important;
+}
+html[data-theme="极客绿"] input::placeholder,
+html[data-theme="极客绿"] textarea::placeholder {
+  color: var(--mc-text-muted) !important;
+}
+html[data-theme="极客绿"] .nav,
+html[data-theme="极客绿"] .island {
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
+}
+/* 白玻璃那几处高光/徽标也得压暗，不然暗底上一条白杠 */
+html[data-theme="极客绿"] .card::before,
+html[data-theme="极客绿"] .nav::before {
+  background: linear-gradient(180deg, rgba(0, 255, 102, .10), transparent) !important;
+}
+html[data-theme="极客绿"] .badge {
+  background: rgba(0, 255, 102, .10) !important;
+  color: var(--mc-text) !important;
+  border-color: rgba(0, 255, 102, .22) !important;
+}
+html[data-theme="极客绿"] #mc-user-chip,
+html[data-theme="极客绿"] .pen-panel {
+  background: rgba(4, 14, 9, .94) !important;
+  border-color: rgba(0, 255, 102, .22) !important;
+  color: var(--mc-text) !important;
+}
+html[data-theme="极客绿"] .brand,
+html[data-theme="极客绿"] .brand span,
+html[data-theme="极客绿"] h1 {
+  font-family: Consolas, "Courier New", monospace !important;
+  letter-spacing: 1px;
+  color: #00FF66 !important;
+  -webkit-text-fill-color: #00FF66 !important;
+  background: none !important;
+  text-shadow: 0 0 14px rgba(0, 255, 102, .55);
+}
+html[data-theme="极客绿"] .brand::after {
+  content: "_";
+  margin-left: 2px;
+  animation: mcGeekCursor 1.05s steps(1, end) infinite;
+}
+html[data-theme="极客绿"] body::before {          /* 扫描线 */
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(0deg, rgba(0, 255, 102, .07) 0 1px, transparent 1px 3px);
+  mask-image: radial-gradient(130% 110% at 50% 0%, #000 40%, transparent 90%);
+  -webkit-mask-image: radial-gradient(130% 110% at 50% 0%, #000 40%, transparent 90%);
+}
+/* 数字雨容器（列由 eggs.js 生成，只在极客绿显示） */
+.mc-rain {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  display: none;
+}
+html[data-theme="极客绿"] .mc-rain { display: block; }
+/* 正文整体抬到数字雨上面，雨只铺背景，不糊内容 */
+html[data-theme="极客绿"] .page { position: relative; z-index: 2; }
+.mc-rain-col {
+  position: absolute;
+  top: -40vh;
+  width: 1ch;
+  font: 15px/1.15 Consolas, "Courier New", monospace;
+  color: #2ee07c;
+  white-space: pre-wrap;
+  word-break: break-all;
+  text-shadow: 0 0 4px rgba(0, 255, 102, .28);
+  /* 顶端亮、往下一点点褪掉，看着像一串雨丝，不是一根绿柱子 */
+  -webkit-mask-image: linear-gradient(180deg,
+    rgba(0, 0, 0, .95) 0, rgba(0, 0, 0, .55) 18%,
+    rgba(0, 0, 0, .16) 52%, transparent 86%);
+  mask-image: linear-gradient(180deg,
+    rgba(0, 0, 0, .95) 0, rgba(0, 0, 0, .55) 18%,
+    rgba(0, 0, 0, .16) 52%, transparent 86%);
+  animation-name: mcRainFall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+@keyframes mcRainFall {
+  0%   { transform: translateY(-10vh); }
+  100% { transform: translateY(150vh); }
+}
+@keyframes mcGeekCursor {
+  0%, 49%  { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+/* 暗色下这些浮层不许再是白的：运势球、运势卡、更新说明弹窗 */
+html[data-theme="极客绿"] .mc-fortune {
+  background: linear-gradient(150deg, rgba(10, 34, 20, .95), rgba(4, 16, 10, .92)) !important;
+  border-color: rgba(0, 255, 102, .38) !important;
+  box-shadow: 0 0 20px rgba(0, 255, 102, .22), inset 0 1px 0 rgba(0, 255, 102, .18) !important;
+}
+html[data-theme="极客绿"] button.mc-fortune:hover,
+html[data-theme="极客绿"] .mc-fortune:hover {
+  background: linear-gradient(150deg, rgba(14, 44, 26, .96), rgba(6, 20, 12, .94)) !important;
+  border-color: rgba(0, 255, 102, .55) !important;
+  box-shadow: 0 0 26px rgba(0, 255, 102, .30), inset 0 1px 0 rgba(0, 255, 102, .22) !important;
+}
+html[data-theme="极客绿"] .mc-fortune::after {
+  background: radial-gradient(circle, rgba(0, 255, 102, .34), transparent 70%);
+}
+html[data-theme="极客绿"] .mc-fortune-mask {
+  background: rgba(2, 8, 4, .62);
+}
+html[data-theme="极客绿"] .mc-fortune-card {
+  background: linear-gradient(160deg, rgba(10, 26, 17, .97), rgba(5, 14, 9, .95)) !important;
+  border-color: rgba(0, 255, 102, .35) !important;
+  box-shadow: 0 22px 56px rgba(0, 0, 0, .60), 0 0 26px rgba(0, 255, 102, .12),
+              inset 0 1px 0 rgba(0, 255, 102, .14) !important;
+}
+html[data-theme="极客绿"] .mc-fortune-text { color: var(--mc-text); }
+html[data-theme="极客绿"] .mc-fortune-num {
+  background-image: linear-gradient(120deg, #b9ffd4, #00ff66 48%, #00d455);
+}
+html[data-theme="极客绿"] .mc-fortune-close {
+  background: rgba(0, 255, 102, .10);
+  border-color: rgba(0, 255, 102, .38);
+  color: var(--mc-text);
+}
+html[data-theme="极客绿"] .mc-fortune-close:hover { background: rgba(0, 255, 102, .18); }
+html[data-theme="极客绿"] .mc-rel-mask { background: rgba(2, 8, 4, .66); }
+html[data-theme="极客绿"] .mc-rel-card {
+  background: rgba(8, 20, 13, .96) !important;
+  border-color: rgba(0, 255, 102, .28) !important;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .65), 0 0 24px rgba(0, 255, 102, .10),
+              inset 0 1px 0 rgba(0, 255, 102, .14) !important;
+}
+html[data-theme="极客绿"] .mc-rel-x { border-color: rgba(0, 255, 102, .28); color: var(--mc-text); }
+html[data-theme="极客绿"] .mc-rel-x:hover { border-color: rgba(0, 255, 102, .55); }
+/* 删除确认框在暗色主题下同理，别弹出一块白玻璃 */
+html[data-theme="极客绿"] .mc-del-mask { background: rgba(2, 8, 4, .70) !important; }
+html[data-theme="极客绿"] .mc-del-card {
+  background: rgba(8, 20, 13, .96) !important;
+  border-color: rgba(0, 255, 102, .28) !important;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, .60), 0 0 22px rgba(0, 255, 102, .10),
+              inset 0 1px 0 rgba(0, 255, 102, .14) !important;
+}
+html[data-theme="极客绿"] .mc-del-cancel {
+  background: rgba(0, 255, 102, .08) !important;
+  border-color: rgba(0, 255, 102, .25) !important;
+  color: var(--mc-text);
+}
+
+/* ---------------- 癫狂升降号：跑马灯边 + 乱飞的升降号 ---------------- */
+html[data-theme="癫狂升降号"] .card {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(rgba(255, 255, 255, .95), rgba(255, 245, 250, .94)) padding-box,
+    linear-gradient(90deg, #e11d74, #7c3aed, #2563eb, #10b981, #e11d74) border-box;
+  background-size: 100% 100%, 320% 100%;
+  animation: mcCrazyBorder .9s linear infinite;
+}
+html[data-theme="癫狂升降号"] h1 {
+  animation: mcCrazyTilt 1.4s ease-in-out infinite;
+}
+html[data-theme="癫狂升降号"] .brand::before {
+  background: linear-gradient(135deg, #e11d74, #2563eb);
+}
+.mc-glyphs {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  display: none;
+}
+html[data-theme="癫狂升降号"] .mc-glyphs { display: block; }
+.mc-glyph {
+  position: absolute;
+  font: 28px/1 "Times New Roman", serif;
+  color: #e11d74;
+  font-weight: 700;
+  animation-name: mcGlyphFloat;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+}
+@keyframes mcCrazyBorder {
+  0%   { background-position: 0% 50%, 0% 50%; }
+  100% { background-position: 0% 50%, 320% 50%; }
+}
+@keyframes mcCrazyTilt {
+  0%, 100% { transform: rotate(-1.2deg); }
+  50%      { transform: rotate(1.2deg); }
+}
+@keyframes mcGlyphFloat {
+  0%   { transform: translateY(0) rotate(-14deg); opacity: .10; }
+  100% { transform: translateY(-46px) rotate(18deg); opacity: .26; }
+}
+
+/* 动画关掉时所有彩蛋效果静止 */
+html[data-anim="off"] .mc-fortune,
+html[data-anim="off"] .mc-fortune::after,
+html[data-anim="off"] .mc-rain-col,
+html[data-anim="off"] .mc-glyph,
+html[data-theme="鎏金"][data-anim="off"] .card,
+html[data-theme="鎏金"][data-anim="off"] body::after,
+html[data-theme="愚人节限定"][data-anim="off"] .card,
+html[data-theme="愚人节限定"][data-anim="off"] body::after,
+html[data-theme="愚人节限定"][data-anim="off"] h1,
+html[data-theme="极客绿"][data-anim="off"] .brand::after,
+html[data-theme="癫狂升降号"][data-anim="off"] .card,
+html[data-theme="癫狂升降号"][data-anim="off"] h1 {
+  animation: none !important;
+}
+/* 动效只认站内 data-anim 开关，不跟随系统 prefers-reduced-motion：
+   Windows 一关“显示动画”，Firefox 会把全站动画全判成不要，效果就全没了。 */
+
+/* ---------------- 隐藏主题解锁动画 ----------------
+   全屏压暗 + 主题色光芒 + 一张解锁卡；关掉动画也照样弹，只是不演。 */
+.mc-celebrate {
+  position: fixed;
+  inset: 0;
+  z-index: 980;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(70% 70% at 50% 44%, rgba(6, 10, 16, .30), rgba(4, 7, 12, .62));
+  animation: mcCeleFade .28s ease both;
+}
+.mc-celebrate.out { animation: mcCeleFadeOut .32s ease both; }
+.mc-cele-card {
+  position: relative;
+  width: min(86vw, 360px);
+  padding: 28px 26px 22px;
+  border-radius: 22px;
+  text-align: center;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--cele, #10B981) 12%, var(--mc-surface));
+  border: 1px solid color-mix(in srgb, var(--cele, #10B981) 55%, transparent);
+  box-shadow:
+    0 26px 70px rgba(0, 0, 0, .45),
+    0 0 60px color-mix(in srgb, var(--cele, #10B981) 34%, transparent);
+  animation: mcCelePop .52s cubic-bezier(.2, 1.42, .4, 1) both;
+}
+.mc-cele-ray {
+  position: absolute;
+  left: 50%;
+  top: -40%;
+  width: 210%;
+  height: 190%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  background: conic-gradient(from 0deg at 50% 50%,
+    transparent 0 9deg,
+    color-mix(in srgb, var(--cele, #10B981) 22%, transparent) 9deg 12deg,
+    transparent 12deg 34deg,
+    color-mix(in srgb, var(--cele, #10B981) 16%, transparent) 34deg 38deg,
+    transparent 38deg 60deg,
+    color-mix(in srgb, var(--cele, #10B981) 24%, transparent) 60deg 64deg,
+    transparent 64deg 90deg);
+  opacity: .55;
+  -webkit-mask-image: radial-gradient(closest-side, transparent 0 26%, #000 78%);
+  mask-image: radial-gradient(closest-side, transparent 0 26%, #000 78%);
+  animation: mcCeleSpin 14s linear infinite;
+}
+.mc-cele-kicker {
+  position: relative;
+  display: block;
+  font-size: 10px;
+  letter-spacing: .22em;
+  color: var(--mc-text-muted);
+}
+.mc-cele-name {
+  position: relative;
+  display: block;
+  margin: 10px 0 6px;
+  font-size: 30px;
+  line-height: 1.25;
+  font-weight: 800;
+  letter-spacing: .02em;
+  background-image: linear-gradient(100deg, var(--cele, #10B981), color-mix(in srgb, var(--cele, #10B981) 40%, #FFFFFF));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 12px color-mix(in srgb, var(--cele, #10B981) 40%, transparent));
+}
+.mc-cele-sub {
+  position: relative;
+  display: block;
+  font-size: 12.5px;
+  color: var(--mc-text-muted);
+  margin-bottom: 18px;
+}
+.mc-cele-btn {
+  position: relative;
+  padding: 10px 22px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--cele, #10B981) 60%, transparent);
+  background: color-mix(in srgb, var(--cele, #10B981) 20%, var(--mc-surface));
+  color: var(--mc-text);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mc-cele-btn:hover { background: color-mix(in srgb, var(--cele, #10B981) 32%, var(--mc-surface)); }
+@keyframes mcCeleFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes mcCeleFadeOut { from { opacity: 1; } to { opacity: 0; } }
+@keyframes mcCelePop {
+  0%   { opacity: 0; transform: translateY(16px) scale(.82); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes mcCeleSpin { to { transform: translateX(-50%) rotate(360deg); } }
+
+html[data-anim="off"] .mc-celebrate,
+html[data-anim="off"] .mc-celebrate.out,
+html[data-anim="off"] .mc-cele-card,
+html[data-anim="off"] .mc-cele-ray {
+  animation: none !important;
+}
+
+/* ---------------- 极客绿下的灵动岛：暗玻璃 + 绿描边 ----------------
+   岛有三种玻璃变体（无/毛玻璃/液态），每一种都自带白底、白边、白高光，
+   只是把基础 .island 压暗还压不住它们，所以这里连变体一起点名覆盖。 */
+html[data-theme="极客绿"] .island,
+html[data-theme="极客绿"] .island.glass-none,
+html[data-theme="极客绿"] .island.glass-frosted,
+html[data-theme="极客绿"] .island.glass-liquid {
+  background: linear-gradient(160deg, rgba(9, 24, 15, .95), rgba(4, 12, 8, .94)) !important;
+  border: 1px solid rgba(0, 255, 102, .30) !important;
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, .60),
+    0 0 20px rgba(0, 255, 102, .10),
+    inset 0 1px 0 rgba(0, 255, 102, .16) !important;
+  color: var(--mc-text);
+  outline: 0 !important;
+  -webkit-tap-highlight-color: transparent;
+}
+html[data-theme="极客绿"] .island.glass-liquid::before,
+html[data-theme="极客绿"] .island.glass-liquid::after,
+html[data-theme="极客绿"] .island.glass-frosted::after {
+  opacity: 0 !important;
+  animation: none !important;
+  background: none !important;
+}
+html[data-theme="极客绿"] .island .amb { opacity: .22; }
+
+/* 岛里的按钮/拍号/BPM/输入框全换暗底，不然一圈灰白药丸 */
+html[data-theme="极客绿"] .island .meter,
+html[data-theme="极客绿"] .island .step,
+html[data-theme="极客绿"] .island .gear,
+html[data-theme="极客绿"] .island .play {
+  background: rgba(0, 255, 102, .09) !important;
+  border: 1px solid rgba(0, 255, 102, .20) !important;
+  color: var(--mc-text) !important;
+}
+html[data-theme="极客绿"] .island .meter:hover,
+html[data-theme="极客绿"] .island .step:hover,
+html[data-theme="极客绿"] .island .gear:hover,
+html[data-theme="极客绿"] .island .play:hover {
+  background: rgba(0, 255, 102, .18) !important;
+  border-color: rgba(0, 255, 102, .45) !important;
+}
+html[data-theme="极客绿"] .island .bpm { color: #e6fff0; }
+html[data-theme="极客绿"] .island .bpm small { color: rgba(198, 255, 216, .62); }
+html[data-theme="极客绿"] .island input.bpm-input {
+  background: rgba(2, 10, 6, .96) !important;
+  color: var(--mc-text) !important;
+  border: 1px solid rgba(0, 255, 102, .35) !important;
+}
+html[data-theme="极客绿"] .island .meter-pop {
+  background: rgba(6, 18, 11, .98) !important;
+  border-color: rgba(0, 255, 102, .26) !important;
+}
+html[data-theme="极客绿"] .island.playing .play {
+  background: rgba(0, 255, 102, .85) !important;
+  color: #03150A !important;
+  border-color: rgba(0, 255, 102, .9) !important;
+}
+
+/* 收起成圆球：绿边 + 暗底，不能留一圈白 */
+html[data-theme="极客绿"] .island.collapsed {
+  background: radial-gradient(120% 120% at 50% 18%, rgba(12, 34, 20, .98), rgba(3, 9, 6, .98)) !important;
+  border: 1px solid rgba(0, 255, 102, .38) !important;
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, .60),
+    0 0 18px rgba(0, 255, 102, .16),
+    inset 0 1px 0 rgba(0, 255, 102, .18) !important;
+}
+html[data-theme="极客绿"] .island.docked {
+  background: radial-gradient(120% 120% at 50% 18%, rgba(12, 34, 20, .98), rgba(3, 9, 6, .98)) !important;
+  border: 1px solid rgba(0, 255, 102, .38) !important;
+}

@@ -6,11 +6,13 @@
   // key 是后端 palette 里的真名（不能随便动），label 是界面上显示的
   const THEMES = [
     { key: "默认", label: "默认", accent: "#4B7BE5" },
-    { key: "青竹", label: "青竹", accent: "#2FA37C" },
-    { key: "琥珀", label: "琥珀", accent: "#C98A2E" },
-    { key: "暮紫", label: "暮紫", accent: "#7A67D8" },
-    { key: "霁蓝", label: "霁蓝", accent: "#3C87C9" },
-    { key: "赤陶", label: "赤陶", accent: "#C15E43" },
+    // 兑换码换来的那一套（一个码只换它）
+    { key: "极光", label: "极光", accent: "linear-gradient(135deg,#6C5CE0,#39C6FF,#FF63C6)" },
+    // 彩蛋主题：条件到了才出现，界面先按上锁显示
+    { key: "鎏金", label: "鎏金", accent: "linear-gradient(135deg,#8A6410,#E8C464,#C08A10)" },
+    { key: "愚人节限定", label: "愚人节限定", accent: "linear-gradient(135deg,#FF4D8D,#FFC24D,#4DD6FF)" },
+    { key: "极客绿", label: "极客绿", accent: "linear-gradient(135deg,#04180E,#00FF66)" },
+    { key: "癫狂升降号", label: "癫狂升降号", accent: "linear-gradient(135deg,#E11D74,#7C3AED,#2563EB)" },
     // 最高级隐藏主题：只有管理员 / 拿到 Bug 猎人码的人才会在列表里看到它
     { key: "流光", label: "流光溢彩", accent: "linear-gradient(135deg,#ff9d6e,#ffd76e,#7ef0c0,#7ac8ff,#b48cff,#ff8ad4)" },
   ];
@@ -53,13 +55,27 @@
     const list = ready ? THEMES : THEMES.filter((t) => t.key === "默认");
 
     /* 判断这一套能不能用：默认永远能用；管理员全能用；
-       其余看服务器给的清单（普通号只给「默认」+ 自己兑换过的）；
+       其余看服务器给的可见清单（兑换码只给极光，彩蛋主题达成条件才出现）；
        流光还要额外看 aura 权限 */
     const canUse = (key) => {
       if (key === "默认") return true;
       if (MC.themeAdmin) return true;
       if (key === "流光") return !!MC.themeAura || !!(allowed && allowed.indexOf("流光") >= 0);
       return !!(allowed && allowed.indexOf(key) >= 0);
+    };
+    // 服务器告诉我们每种锁是什么来路（redeem / egg / aura），拿去写锁标和提示
+    const lockOf = (key) => (MC.themeLocked || []).find((x) => x.key === key) || {};
+    const tagOf = (key) => {
+      const kind = lockOf(key).kind;
+      if (key === "流光" || kind === "aura") return "报 Bug 换码";
+      if (kind === "egg") return "彩蛋解锁";
+      return "兑换码解锁";
+    };
+    const tipOf = (key) => {
+      const lk = lockOf(key);
+      if (key === "流光" || lk.kind === "aura") return "报 Bug 换专属码，兑换后解锁";
+      if (lk.kind === "egg") return (lk.hint || "隐藏彩蛋") + "，条件到了自己会出现";
+      return "爱发电兑换码解锁（一个码换极光这一套）";
     };
 
     list.forEach((t) => {
@@ -69,20 +85,26 @@
       item.innerHTML =
         `<span class="swatch" style="background:${t.accent}"></span>` +
         `<span>${t.label}</span>` +
-        (usable ? "" : `<span class="theme-lock-tag">${t.key === "流光" ? "报 Bug 换码解锁" : "兑换码解锁"}</span>`);
-      item.title = usable ? "点一下切换" : (t.key === "流光" ? "报 Bug 换专属码，兑换后解锁" : "隐藏配色，用兑换码解锁");
+        (usable ? "" : `<span class="theme-lock-tag">${tagOf(t.key)}</span>`);
+      item.title = usable ? "点一下切换" : tipOf(t.key);
 
       item.onclick = async () => {
         if (!usable) {
           const msg = document.getElementById("redeem-msg");
           if (!msg) return;
-          msg.textContent = t.key === "流光"
-            ? "流光溢彩要专属码：去 GitHub Issue 或爱发电私信报 Bug，确认修复后我会私下发你。"
-            : "这 5 套隐藏配色要爱发电兑换码：在爱发电支持 MaestroCore 后私信拿码，在这里兑换就能用。";
+          const lk = lockOf(t.key);
+          if (t.key === "流光" || lk.kind === "aura") {
+            msg.textContent = "流光溢彩要专属码：去 GitHub Issue 或爱发电私信报 Bug，确认修复后我会私下发你。";
+          } else if (lk.kind === "egg") {
+            msg.textContent = (lk.hint || "这是隐藏彩蛋") + " —— 触发条件后它自己会出现在列表里，不用码。";
+          } else {
+            msg.textContent = "极光要爱发电兑换码：支持后私信拿码，一个码只换这一套。";
+          }
           msg.style.color = "var(--mc-text-muted)";
           return;
         }
         try {
+          const keepY = window.scrollY;   // 换主题要整块重画列表，先记着视口位置
           if (window.MC_PREVIEW) {
             // 离线预览：直接改本地状态，不请求服务
             localStorage.setItem("mc.theme", t.key);
@@ -90,11 +112,14 @@
             await MC.applyTheme();
             renderThemes();
             if (MC.syncPreviewLinks) MC.syncPreviewLinks();
-            return;
+          } else {
+            await MC.post("/api/theme", { theme: t.key });
+            await MC.applyTheme();
+            renderThemes();
           }
-          await MC.post("/api/theme", { theme: t.key });
-          await MC.applyTheme();
-          renderThemes();
+          // 重画完之后把滚动位置钉回去，别让页面莫名其妙往下窜
+          window.scrollTo(0, keepY);
+          requestAnimationFrame(() => window.scrollTo(0, keepY));
         } catch (err) {
           document.getElementById("redeem-msg").textContent = "切换失败：" + err.message;
         }
@@ -291,13 +316,123 @@
     // 否则第一次渲染时 MC.themeUnlocked 还是 undefined，五套主题会被当成上锁
     if (MC.applyTheme) {
       MC.applyTheme().then(() => {
-        // 普通账号只有默认配色；想要隐藏主题 → 用爱发电兑换码解锁（这里保留兑换框）
+        // 普通账号只有默认配色：极光靠兑换码，其余是彩蛋，有人说清楚免得乱找
         const hint = document.getElementById("theme-card-hint");
-        if (hint && !MC.themeAdmin && !MC.themeUnlocked) {
-          hint.textContent = "隐藏主题：管理员默认可用，其他人用爱发电兑换码解锁";
+        if (hint && !MC.themeAdmin) {
+          hint.textContent = "极光用爱发电兑换码换；其余隐藏主题是彩蛋，条件到了自己出现";
         }
         renderThemes();
+        initRedeemAdmin();
       }).catch(() => {});
+    }
+
+    /* 管理员发码：一次 100 个，生成完直接复制；列表只显示批次，不铺码 */
+    function initRedeemAdmin() {
+      const box = document.getElementById("redeem-admin");
+      if (!box || !MC.themeAdmin) return;
+      box.hidden = false;
+      const msg = document.getElementById("redeem-admin-msg");
+      const host = document.getElementById("redeem-codes");
+      let batches = [];
+
+      const copyText = async (text) => {
+        try { await navigator.clipboard.writeText(text); return true; } catch (e) {
+          try {
+            const ta = document.createElement("textarea");
+            ta.value = text;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            const ok = document.execCommand("copy");
+            ta.remove();
+            return ok;
+          } catch (_) { return false; }
+        }
+      };
+
+      const group = (list) => {
+        const map = new Map();
+        (list || []).forEach((x) => {
+          const key = x.batch || ("old:" + (x.note || "") + ":" + (x.created || ""));
+          if (!map.has(key)) map.set(key, { key, note: x.note || "未标注", created: x.created || "", items: [] });
+          map.get(key).items.push(x);
+        });
+        return Array.from(map.values()).sort((a, b) => (b.created || "").localeCompare(a.created || ""));
+      };
+
+      const draw = (list) => {
+        batches = group(list);
+        if (!host) return;
+        if (!batches.length) { host.innerHTML = '<p style="margin:8px 0 0;font-size:12.5px;color:var(--mc-text-muted)">还没有发过码。</p>'; return; }
+        host.innerHTML = batches.slice(0, 8).map((b) => {
+          const left = b.items.filter((x) => !x.used).length;
+          const used = b.items.length - left;
+          return '<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;' +
+            'padding:8px 10px;border-radius:10px;margin-top:6px;font-size:12.5px;' +
+            'background:color-mix(in srgb, var(--mc-accent) 7%, transparent)">' +
+            '<span><b>' + escHtml(b.note) + '</b>' +
+            '<span style="color:var(--mc-text-muted)"> · ' + b.items.length + ' 个 · 剩 ' + left +
+            (used ? ' · 已用 ' + used : '') + ' · ' + escHtml(b.created) + '</span></span>' +
+            '<button class="btn-ghost" data-batch="' + escHtml(b.key) + '" type="button" style="padding:4px 10px;font-size:12px">复制本批</button>' +
+            '</div>';
+        }).join("") + (batches.length > 8 ? '<p style="margin:8px 0 0;font-size:12px;color:var(--mc-text-muted)">只显示最近 8 批，更早的码还能用，只是不再列出来。</p>' : "");
+      };
+
+      const escHtml = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
+        ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+      const copyBatch = async (key) => {
+        const b = batches.find((x) => x.key === key);
+        if (!b) return false;
+        const unused = b.items.filter((x) => !x.used).map((x) => x.code);
+        if (!unused.length) { if (msg) msg.textContent = "这一批已经没有未用的码了。"; return false; }
+        const ok = await copyText(unused.join("\n"));
+        if (msg) {
+          msg.textContent = ok ? "已复制「" + b.note + "」这一批 " + unused.length + " 个码。" : "浏览器不让自动复制，再点一次试试。";
+          msg.style.color = ok ? "var(--mc-success)" : "var(--mc-danger)";
+        }
+        return ok;
+      };
+
+      if (host) host.onclick = (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest("button[data-batch]") : null;
+        if (!btn) return;
+        copyBatch(btn.getAttribute("data-batch"));
+      };
+
+      const load = async () => {
+        try {
+          const r = await MC.get("/api/redeem/list");
+          draw(r.list || []);
+        } catch (e) { if (msg) msg.textContent = "读取发码记录失败：" + e.message; }
+      };
+
+      const issue = document.getElementById("redeem-issue");
+      const copyBtn = document.getElementById("redeem-copy");
+      if (copyBtn) copyBtn.onclick = () => { if (batches[0]) copyBatch(batches[0].key); };
+
+      if (issue) issue.onclick = async () => {
+        const note = ((document.getElementById("redeem-note") || {}).value || "").trim();
+        issue.disabled = true;
+        try {
+          const r = await MC.post("/api/redeem/issue", { count: 100, note });
+          const codes = r.codes || [];
+          const ok = await copyText(codes.join("\n"));
+          if (msg) {
+            msg.textContent = ok
+              ? "已生成 " + codes.length + " 个并复制到剪贴板" + (note ? "（" + note + "）" : "") + "，直接粘到爱发电对应档位。"
+              : "已生成 " + codes.length + " 个，但浏览器没让复制，点下面这一批的「复制本批」。";
+            msg.style.color = ok ? "var(--mc-success)" : "var(--mc-danger)";
+          }
+          await load();
+        } catch (e) {
+          if (msg) { msg.textContent = "生成失败：" + e.message; msg.style.color = "var(--mc-danger)"; }
+        } finally {
+          issue.disabled = false;
+        }
+      };
+      load();
     }
 
     const btn = document.getElementById("redeem");

@@ -222,6 +222,118 @@ def is_aura(user):
     return is_admin(user) or bool(user and user.get("aura_unlocked"))
 
 
+# ---------------------------------------------------------------- 管理员：用户管理
+# 只加函数，不改原有登录/令牌逻辑，别的地方一行没动
+def is_banned(user):
+    return bool(user) and bool(user.get("banned"))
+
+
+def list_users():
+    """管理员面板用：不给密码、不给令牌，只给面板需要的字段。"""
+    out = []
+    for u in _store()["users"]:
+        out.append({
+            "id": u.get("id"),
+            "name": u.get("name"),
+            "role": u.get("role") or "user",
+            "admin": is_admin(u),
+            "banned": is_banned(u),
+            "created": u.get("created") or "",
+            "last_login": u.get("last_login") or "",
+            "builtin": bool(u.get("builtin")),
+        })
+    out.sort(key=lambda r: (r.get("created") or ""), reverse=True)
+    return out
+
+
+def set_banned(user_id, banned):
+    """封禁/解封某个账号。管理员账号永远不许封（这里是最后一道保险）。"""
+    uid = (user_id or "").strip()
+    if not uid:
+        return {"ok": False, "msg": "缺少账号 id"}
+    with _LOCK:
+        data = _store()
+        target = None
+        for u in data["users"]:
+            if u.get("id") == uid:
+                target = u
+                break
+        if target is None:
+            return {"ok": False, "msg": "没有这个账号"}
+        if is_admin(target):
+            return {"ok": False, "msg": "管理员账号不能封禁"}
+        target["banned"] = bool(banned)
+        target["banned_at"] = time.strftime("%Y-%m-%d %H:%M:%S") if banned else ""
+        _save(data)
+        return {"ok": True, "id": uid, "banned": bool(banned),
+                "name": target.get("name") or ""}
+
+
+def delete_user(user_id, password, ip=""):
+    """账号注销：本人登录着、再输对自己的密码才执行，删完不可恢复。
+    管理员账号和内置账号永远不许注销（这里是最后一道保险）。
+    动作本身由调用方写进审计日志（只留时间、账号名、来源 IP），
+    这样报告里“账号删除后登录与处置记录继续留存”就是真的。"""
+    uid = (user_id or "").strip()
+    if not uid:
+        return {"ok": False, "msg": "缺少账号 id"}
+    with _LOCK:
+        data = _store()
+        idx = -1
+        for i, u in enumerate(data["users"]):
+            if u.get("id") == uid:
+                idx = i
+                break
+        if idx < 0:
+            return {"ok": False, "msg": "没有这个账号"}
+        target = data["users"][idx]
+        if is_admin(target):
+            return {"ok": False, "msg": "管理员账号不能注销"}
+        if target.get("builtin"):
+            return {"ok": False, "msg": "内置账号不能注销"}
+        if not check_password(password or "", target.get("pass") or ""):
+            return {"ok": False, "msg": "密码不对"}
+        name = target.get("name") or ""
+        data["users"].pop(idx)
+        _save(data)
+        return {"ok": True, "id": uid, "name": name, "msg": "账号已注销"}
+
+
+def push_notice(user_id, text):
+    """给某个账号留一条待展示的提示（管理员巡查时用）。
+    只存一条，后来的覆盖前一条——巡查不该给人刷一屏消息。"""
+    uid = (user_id or "").strip()
+    if not uid:
+        return False
+    with _LOCK:
+        data = _store()
+        for u in data["users"]:
+            if u.get("id") == uid:
+                u["notice"] = {"text": str(text or ""),
+                               "at": time.strftime("%Y-%m-%d %H:%M:%S")}
+                _save(data)
+                return True
+    return False
+
+
+def take_notice(user):
+    """取走自己的那条提示：给一次就清掉，别每次刷新都弹。"""
+    if not user:
+        return None
+    uid = user.get("id")
+    if not uid:
+        return None
+    with _LOCK:
+        data = _store()
+        for u in data["users"]:
+            if u.get("id") == uid:
+                n = u.pop("notice", None)
+                if n:
+                    _save(data)
+                return n
+    return None
+
+
 def valid_tokens(user):
     """这个账号现在还认的令牌：列表里的都算，老字段 token 也算（兜底）。"""
     ts = user.get("tokens")
@@ -237,12 +349,45 @@ def issue_token(user):
     """发一个新令牌，但**不清掉老的**：
     以前一个账号只留最新一枚，手机一登录电脑就被挤掉，本机切到那个号就
     显示“登录已失效”、还得重新输密码——这就是那个毛病。
-    现在最多留 5 枚，旧的照样能用，账本和手机可以同时在。"""
+    现在最多留 200 枚（基本等于不淘汰）：一个账号在手机、电脑、平板、
+    无痕窗口、几个浏览器、外加脚本测试里各登一次也不会互相挤掉。
+    以前只留 5 枚，来回登几次就把自己踢下线，看着就像“登录老超时”。"""
     tok = secrets.token_hex(24)
-    keep = valid_tokens(user)[-4:] + [tok]
-    user["tokens"] = keep[-5:]
+    keep = valid_tokens(user)[-199:] + [tok]
+    user["tokens"] = keep[-200:]
     user["token"] = tok
     return tok
+
+
+def login_as(user_id):
+    """管理员「一键进入某人账户」：给目标账号发一枚新令牌交回给管理员用。
+    这不是偷密码——密码哈希谁都拿不到，也不改他的密码、不动他已有令牌，
+    只是多一枚“管理员巡查用的”令牌，退出时注销这一枚就行。"""
+    uid = (user_id or "").strip()
+    if not uid:
+        return {"ok": False, "msg": "缺少账号 id"}
+    with _LOCK:
+        data = _store()
+        target = None
+        for u in data["users"]:
+            if u.get("id") == uid:
+                target = u
+                break
+        if target is None:
+            return {"ok": False, "msg": "没有这个账号"}
+        if is_banned(target):
+            return {"ok": False, "msg": "这个账号已被封禁，先解封再进"}
+        tok = issue_token(target)
+        target["impersonated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+        _save(data)
+        return {
+            "ok": True,
+            "token": tok,
+            "id": target.get("id"),
+            "name": target.get("name") or "",
+            "admin": is_admin(target),
+            "theme": target.get("theme") or "默认",
+        }
 
 
 def _public(user, token=None):
@@ -340,6 +485,10 @@ def login(username, password, ip=""):
         data2 = _store()
         for u in data2["users"]:
             if (u.get("name") or "").lower() == name.lower():
+                # 密码对了但账号被管理员封了：不发令牌，直接挡回去
+                if is_banned(u):
+                    return {"ok": False, "msg": "您的账号已被管理员封禁",
+                            "banned": True, "http": 403}
                 tok = issue_token(u)          # 发新令牌，老的继续有效（多端同时在线）
                 u["last_login"] = time.strftime("%Y-%m-%d %H:%M:%S")
                 _save(data2)
@@ -377,6 +526,7 @@ def logout(token):
 
 # ---------------------------------------------------------------- 主题相关（按账号存）
 def set_theme(user_id, theme):
+    theme = _norm_theme(theme)
     data = _store()
     for u in data["users"]:
         if u.get("id") == user_id:
@@ -407,13 +557,97 @@ def unlock_aura(user_id):
 
 
 def unlock_themes(user_id):
+    """老的“一码全解锁”：现在只当过渡，实际只给兑换码那套（极光）。"""
+    return unlock_redeem_theme(user_id)
+
+
+# 兑换码能换到的那一套；改这里就换主题（palette / aurora.css 里叫极光）
+REDEEM_THEME = "极光"
+
+# 改过名的主题：老账号的 users.json 里可能还留着旧名字，读出来统一换成新的
+THEME_ALIAS = {"金色传说": "鎏金"}
+
+
+def _norm_theme(name):
+    name = (name or "").strip()
+    return THEME_ALIAS.get(name, name)
+
+
+def unlock_redeem_theme(user_id, theme=REDEEM_THEME):
+    """一个爱发电兑换码只解锁这一套，其余主题得靠彩蛋。"""
     data = _store()
     for u in data["users"]:
         if u.get("id") == user_id:
-            u["themes_unlocked"] = True
+            u["themes_unlocked"] = True          # 兼容旧逻辑，但只代表“兑换过”
+            u["redeem_theme"] = theme
             _save(data)
             return u
     return None
+
+
+def theme_rights(user):
+    """这个账号手上到底有哪几套主题：
+    - 兑换码给的（redeem_theme）
+    - 彩蛋解锁的（egg_themes 列表）
+    - 最高级流光（aura_unlocked）
+    """
+    if not user:
+        return {"redeem": "", "eggs": [], "aura": False}
+    return {
+        "redeem": user.get("redeem_theme") or ("极光" if user.get("themes_unlocked") else ""),
+        "eggs": [_norm_theme(x) for x in (user.get("egg_themes") or [])],
+        "aura": bool(user.get("aura_unlocked")),
+    }
+
+
+def unlock_egg_theme(user_id, theme):
+    theme = _norm_theme(theme)
+    data = _store()
+    for u in data["users"]:
+        if u.get("id") == user_id:
+            eggs = list(u.get("egg_themes") or [])
+            if theme not in eggs:
+                eggs.append(theme)
+            u["egg_themes"] = eggs
+            _save(data)
+            return u
+    return None
+
+
+def egg_event(user_id, event, extra=None):
+    """彩蛋事件：一次性事件直接解锁主题，计数型事件记进度。返回新解锁的主题名列表。"""
+    try:
+        import eggs as egg_mod
+    except Exception:  # noqa: BLE001
+        return []
+    data = _store()
+    for u in data["users"]:
+        if u.get("id") != user_id:
+            continue
+        unlocked = []
+        direct = egg_mod.theme_of_event(event)
+        if direct:
+            cur = list(u.get("egg_themes") or [])
+            if direct not in cur:
+                cur.append(direct)
+                u["egg_themes"] = cur
+                unlocked.append(direct)
+        else:
+            progress = dict(u.get("egg_progress") or {})
+            progress, more = egg_mod.check(event, progress, extra or {})
+            u["egg_progress"] = progress
+            if more:
+                cur = list(u.get("egg_themes") or [])
+                for t in more:
+                    if t not in cur:
+                        cur.append(t)
+                u["egg_themes"] = cur
+                unlocked.extend(more)
+        if unlocked:
+            _save(data)
+        return unlocked
+    return []
+
 
 
 def admin_account():

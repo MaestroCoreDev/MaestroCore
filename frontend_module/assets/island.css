@@ -26,7 +26,8 @@
 
   transition: width .3s cubic-bezier(.25, .1, .25, 1),
               height .3s cubic-bezier(.25, .1, .25, 1),
-              border-radius .3s, background .25s, box-shadow .25s;
+              border-radius .3s, background .25s, box-shadow .25s,
+              opacity .18s ease;
 }
 
 /* ---------------- 环境光（Ambient Adaptive）----------------
@@ -152,7 +153,7 @@
   border: 1px solid rgba(0, 0, 0, .06);
   background: rgba(255, 255, 255, .5);
   color: var(--mc-text);
-  font-family: Consolas, "Cascadia Mono", monospace;
+  font-family: var(--mc-mono);
   font-size: 13px;
   letter-spacing: .02em;
   cursor: pointer;
@@ -188,7 +189,7 @@
 .island .bpm-wrap { position: relative; min-width: 92px; height: 42px; display: flex; align-items: center; justify-content: center; }
 
 .island .bpm {
-  font-family: Consolas, "Cascadia Mono", monospace;
+  font-family: var(--mc-mono);
   font-size: 26px;
   font-weight: 700;
   letter-spacing: .5px;
@@ -215,7 +216,7 @@
   text-align: center;
   background: rgba(255, 255, 255, .92);
   border-radius: 12px;
-  font-family: Consolas, "Cascadia Mono", monospace;
+  font-family: var(--mc-mono);
   font-size: 24px;
   font-weight: 700;
   color: var(--mc-accent);
@@ -266,6 +267,8 @@
 /* 加减只要数字变，不跳动、不闪光（有人嫌闪） */
 .island.anim-on .bpm.bump { animation: none; }
 
+/* 呼吸：极客绿那套在 eggs.css 里把岛的 ::before/::after 全关了（压白边），
+   所以这里仍旧直接动 .island 自己的阴影，别挪到伪元素上，否则换到极客绿就没了。 */
 @keyframes mc-breathe {
   0%, 100% { box-shadow: var(--mc-shadow-lg), inset 0 1px 0 rgba(255,255,255,.8); }
   50% { box-shadow: 0 16px 44px color-mix(in srgb, var(--mc-accent) 23%, transparent), inset 0 1px 0 rgba(255,255,255,.9); }
@@ -370,7 +373,9 @@
 .island.glass-liquid::before { opacity: .6; }
 .island.glass-liquid::after { opacity: .5; }
 
-/* 拍号下拉：中心点对齐 + 展开动画（覆盖前面的 left:0 / display:none） */
+/* 拍号下拉：中心点对齐 + 展开动画（覆盖前面的 left:0 / display:none）
+   时长和岛收起/展开一档（0.63s / 0.695s 那套曲线），以前 0.18–0.22s 是“唰”一下
+   就没了，跟岛的步子完全对不上。 */
 .island .meter-pop {
   display: flex;
   left: 50%;
@@ -378,7 +383,8 @@
   transform-origin: top center;
   opacity: 0;
   pointer-events: none;
-  transition: opacity .18s ease, transform .22s cubic-bezier(.2, .8, .3, 1.15);
+  transition: opacity .63s cubic-bezier(.38, .06, .2, 1),
+              transform .63s cubic-bezier(.38, .06, .2, 1);
 }
 .island .meter-pop.open {
   display: flex;
@@ -447,6 +453,11 @@
   clip-path: inset(0 round 27px);
   transition: background .25s, box-shadow .25s;
 }
+/* 拍号面板是从岛里往上弹出去的，会飞出岛的方形边界；
+   只要岛还挂着 clip-path，面板就被整块裁掉——看着像“点了没反应”，
+   其实是面板画在了裁剪区外面。开着面板时把裁剪松开，关掉立刻恢复。
+   岛的圆角本来就有 border-radius 管着，松开裁剪样子不变。 */
+.island.pop-open { clip-path: none; }
 .island.docking,
 .island.docked { overflow: hidden; }
 
@@ -600,3 +611,120 @@
 
 
 
+
+
+/* ================= 拍号面板最后收口 =================
+ * 面板宽度只比字宽一点点，别拉成一条竖着的白条；
+ * 按钮撑满面板、字老老实实居中（全局 button 样式会把它顶到左边）。
+ */
+.island .meter-pop {
+  min-width: 0;
+  width: max-content;
+  padding: 5px;
+  gap: 1px;
+}
+.island .meter-pop button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 44px;
+  padding: 6px 7px;
+  line-height: 1;
+  text-align: center;
+  white-space: nowrap;
+  letter-spacing: .02em;
+}
+
+
+/* ==========================================================================
+   岛上的 + / − 图标
+   以前是直接把“−”“+”当文字塞进去，靠字体基线居中，字号一换就偏一两像素，
+   放大看就是不在正中间。改成用两根 div 画的横竖条，几何居中，永远在正中。
+   ========================================================================== */
+.island .step .glyph {
+  position: relative;
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+.island .step .glyph::before,
+.island .step .glyph::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  background: currentColor;
+  border-radius: 1px;
+}
+.island .step .glyph::before {
+  width: 12px;
+  height: 1.8px;
+  transform: translate(-50%, -50%);
+}
+.island .step.plus .glyph::after {
+  width: 1.8px;
+  height: 12px;
+  transform: translate(-50%, -50%);
+}
+
+/* ==========================================================================
+   岛的自绘气泡提示（island.js 里 new 出来的 .mc-tip）
+   注意：这个类名一直在 JS 里用，但样式是后补的——之前根本没有规则，
+   所以气泡是一坨没有定位的裸文字。现在补上：水平以目标为轴居中、
+   靠近屏幕边缘时由 JS 夹回可视区，JS 会把偏移写进 --tip-dx 让尖角跟着指。
+   ========================================================================== */
+.mc-tip {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 980;
+  padding: 5px 10px;
+  max-width: 70vw;
+  border: 1px solid rgba(255, 255, 255, .92);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, .97);
+  color: var(--mc-text, #23252b);
+  font-size: 11.5px;
+  line-height: 1.35;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(60, 80, 130, .18);
+  transform: translateX(-50%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .16s ease;
+}
+.mc-tip.on { opacity: 1; }
+.mc-tip::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -5px;
+  width: 9px;
+  height: 9px;
+  margin-left: calc(-4.5px + var(--tip-dx, 0px));
+  background: inherit;
+  border-left: 1px solid rgba(255, 255, 255, .92);
+  border-top: 1px solid rgba(255, 255, 255, .92);
+  border-radius: 2px 0 0 0;
+  transform: rotate(45deg);
+}
+html[data-theme="极客绿"] .mc-tip {
+  background: rgba(8, 22, 14, .97);
+  border-color: rgba(0, 255, 102, .32);
+  color: var(--mc-text);
+}
+html[data-theme="极客绿"] .mc-tip::before {
+  border-color: rgba(0, 255, 102, .32);
+}
+html[data-anim="off"] .mc-tip { transition: none; }
+
+/* ---------------- 滚动时让位 ----------------
+   长页面往下滑的时候，岛和右下角账号胶囊会一直压在正文上（识别结果的
+   练琴建议最明显）。手指一动就让它们淡下去一点，停手 0.6 秒恢复原样：
+   字能看清，点也能点，不用为了看一句话专门停手。 */
+body.mc-scrolling .island:not(.collapsed) { opacity: .72; }
+#mc-user-chip { transition: opacity .2s ease; }
+body.mc-scrolling #mc-user-chip { opacity: .5; }
+html[data-anim="off"] body.mc-scrolling .island:not(.collapsed),
+html[data-anim="off"] body.mc-scrolling #mc-user-chip { transition: none; }

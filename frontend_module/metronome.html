@@ -2,13 +2,16 @@
 <html lang="zh-CN" data-glass="liquid" data-anim="on">
 <head>
 <meta charset="utf-8">
+<script src="assets/config.js?v=1215"></script>
+<script>/* 没登录就地拦下：页面还没画出来就跳账号页，不会先闪一下再被弹回 */ (function(){try{if(window.MC_PREVIEW)return;if(location.protocol==="file:")return;if(/account\.html$/i.test(location.pathname))return;if(localStorage.getItem("mc.auth"))return;var n=(location.pathname.split("/").pop()||"index.html")+location.search;try{localStorage.setItem("mc.next",n);}catch(e){}location.replace("account.html");}catch(e){}})();</script>
+<script>(function(){try{var d=document.documentElement,g=localStorage.getItem("mc.glass");if(g==="none"||g==="frosted"||g==="liquid")d.setAttribute("data-glass",g);if(localStorage.getItem("mc.anim")==="off")d.setAttribute("data-anim","off");var th=localStorage.getItem("mc.theme");if(th){if(th==="默认")d.removeAttribute("data-theme");else d.setAttribute("data-theme",th);}}catch(e){}})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>MaestroCore · 节拍器</title>
 <link rel="stylesheet" href="/theme.css">
-<link rel="stylesheet" href="assets/base.css">
-<link rel="stylesheet" href="assets/island.css">
-<link rel="stylesheet" href="assets/aura.css">
-<link rel="stylesheet" href="assets/release.css">
+<link rel="stylesheet" href="assets/base.css?v=1250">
+<link rel="stylesheet" href="assets/island.css?v=1245">
+<link rel="stylesheet" href="assets/aura.css?v=1242">
+  <link rel="stylesheet" href="assets/aurora.css?v=1203">
 <style>
   .metro-stage { text-align: center; padding: 26px 20px 18px; }
   .metro-measure { font-size: 15px; color: var(--mc-text-muted); margin-bottom: 2px; }
@@ -48,7 +51,8 @@
 <meta property="og:image:height" content="640">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://MaestroCore.cn/assets/img/cover.png">
-<link rel="stylesheet" href="assets/mobile.css">
+<link rel="stylesheet" href="assets/eggs.css?v=1222">
+<link rel="stylesheet" href="assets/mobile.css?v=1244" media="(max-width: 768px)">
 </head>
 <body data-page="metronome">
 
@@ -111,7 +115,7 @@
     <div class="setting-row">
       <div class="label">变拍表<small>哪一小节起换拍号，写成 2:3/4, 5:2/4（小节:拍数/拍值），不改就按 4/4</small></div>
       <div class="ctrl">
-        <input type="text" id="meter-map" placeholder="2:3/4, 4:2/4"
+        <input type="text" id="meter-map" placeholder="2:3/4, 4:2/4" autocomplete="off" autocorrect="off" spellcheck="false"
                style="width:190px;padding:7px 10px;border-radius:10px;border:1px solid var(--mc-border);background:var(--mc-surface);color:var(--mc-text)">
         <button id="meter-map-apply">应用</button>
         <span id="meter-map-tip" style="font-size:12px;color:var(--mc-text-muted)"></span>
@@ -121,7 +125,7 @@
     <div class="setting-row">
       <div class="label">无限延长<small>哪些小节有 𝄐（逗号隔开，比如 3, 152），每个延长多算几拍</small></div>
       <div class="ctrl">
-        <input type="text" id="fermata-measures" placeholder="3, 152"
+        <input type="text" id="fermata-measures" placeholder="3, 152" inputmode="numeric" autocomplete="off" autocorrect="off" spellcheck="false"
                style="width:120px;padding:7px 10px;border-radius:10px;border:1px solid var(--mc-border);background:var(--mc-surface);color:var(--mc-text)">
         <span style="font-size:12px;color:var(--mc-text-muted)">多算</span>
         <input type="number" id="fermata-beats" min="0" max="16" step="1" value="2"
@@ -163,15 +167,29 @@
   </div>
 </div>
 
-<footer class="foot">MaestroCore · 声音走 Web Audio，节拍精度按 120ms 预排，不抖</footer>
+<footer class="foot">MaestroCore · 声音走 Web Audio，节拍精度按 120ms 预排，不抖<a class="beian" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">陕ICP备2026037202号-1</a></footer>
 
-<script src="assets/auth-guard.js"></script>
-<script src="assets/island.js"></script>
-<script src="assets/pencil.js"></script>
-<script src="assets/app.js"></script>
-<script src="assets/metronome.js"></script>
-<script src="assets/player.js"></script>
-<script src="assets/metro_settings.js"></script>
-<script src="assets/release.js"></script>
+<script src="assets/auth-guard.js?v=1242"></script>
+<script src="assets/island.js?v=1248"></script>
+<script src="assets/notice.js?v=1242"></script>
+<script src="assets/pencil.js?v=1242"></script>
+<script src="assets/app.js?v=1257"></script>
+<script src="assets/metronome.js?v=1242"></script>
+<script src="assets/player.js?v=1242"></script>
+<script src="assets/metro_settings.js?v=1242"></script>
 </body>
 </html>
+
+
+
+
+
+
+
+
+
+
+
+
+
+

@@ -8,6 +8,12 @@
 
 @media (max-width: 768px) {
 
+  /* 刘海屏：导航条自己把状态栏那一截吃进去，正文再按真实高度让位。
+     以前只写 50px，iPhone 上第一行会被状态栏压住。 */
+  :root {
+    --mc-nav-h: calc(50px + env(safe-area-inset-top, 0px));
+  }
+
   html, body {
     overflow-x: hidden;                 /* 手机上永远不要横向滚动 */
     -webkit-text-size-adjust: 100%;
@@ -15,17 +21,21 @@
   }
 
   body {
-    font-size: 14.5px;
-    line-height: 1.68;
-    padding-bottom: calc(118px + env(safe-area-inset-bottom, 0px));
+    font-size: 15px;
+    line-height: 1.7;
+    padding-top: var(--mc-nav-h);
+    padding-bottom: calc(112px + env(safe-area-inset-bottom, 0px));
     background-attachment: scroll;      /* iOS 上 fixed 背景会掉帧 */
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
   }
 
   /* ---------------- 顶栏 ----------------
      桌面是 57px 高的悬浮条，手机压到 50px，图标和字保持可点面积 */
   .nav {
-    height: 50px;
-    padding: 0 10px;
+    box-sizing: border-box;
+    height: var(--mc-nav-h);
+    padding: env(safe-area-inset-top, 0px) max(12px, env(safe-area-inset-right, 0px)) 0 max(12px, env(safe-area-inset-left, 0px));
     gap: 6px;
     flex-wrap: nowrap;
     background: color-mix(in srgb, var(--mc-surface, #fff) 88%, transparent);
@@ -47,11 +57,16 @@
     min-width: 0;
   }
   .nav-links a {
-    padding: 0 9px;
-    height: 34px;
-    line-height: 34px;
-    font-size: 12.5px;
-    border-radius: 999px;
+    padding: 0 10px;
+    /* 38px 在拇指上偏难点中，抬到 44（iOS 的最小可点尺寸），顶栏还是 50 高不挤 */
+    height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    font-size: 13px;
+    /* 44 高的按钮再套 999 圆角，长得像个竖着的鸡蛋；手机上改成圆角矩形 */
+    border-radius: 14px;
     white-space: nowrap;
     min-width: 0;
   }
@@ -60,18 +75,18 @@
   /* ---------------- 页面骨架 ---------------- */
   .page {
     max-width: 100%;
-    padding: 16px 14px calc(120px + env(safe-area-inset-bottom, 0px));
+    padding: 14px max(14px, env(safe-area-inset-right, 0px)) calc(112px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px));
   }
   h1 {
-    font-size: clamp(23px, 6vw, 26px);
-    line-height: 1.32;
+    font-size: clamp(24px, 6.2vw, 28px);
+    line-height: 1.3;
     letter-spacing: .2px;
     margin: 0 0 8px;
     text-wrap: balance;
     overflow-wrap: anywhere;
   }
   .sub {
-    font-size: 12.5px;
+    font-size: 13px;
     line-height: 1.7;
     margin: 0 0 16px;
     color: var(--mc-text-muted);
@@ -90,9 +105,9 @@
     gap: 6px;
     flex-wrap: wrap;
   }
-  .card-head h2 { font-size: 15px; }
+  .card-head h2 { font-size: 15.5px; }
   .card-head .hint {
-    font-size: 11.5px;
+    font-size: 12px;
     line-height: 1.55;
     flex: 1 1 100%;                    /* 提示语另起一行，不跟标题抢位置 */
     order: 3;
@@ -104,38 +119,43 @@
   .shots { grid-template-columns: 1fr; gap: 10px; }
   .shot {
     display: grid;
-    grid-template-columns: 44px 1fr;
+    grid-template-columns: 46px 1fr;
+    /* 两行按内容高度算、整体居中：不这么写，min-height 会把行高拉开，
+       标题和副标题之间空出一大块，看着像两个不相干的东西 */
+    grid-template-rows: min-content min-content;
+    align-content: center;
     align-items: center;
+    row-gap: 3px;
     column-gap: 12px;
-    padding: 14px 14px;
+    padding: 14px 16px;
     border-radius: 16px;
-    min-height: 76px;
+    min-height: 80px;
     position: relative;
   }
   .shot-ico {
-    width: 44px;
-    height: 44px;
+    width: 46px;
+    height: 46px;
     margin: 0;
     border-radius: 13px;
     grid-row: 1 / span 2;
   }
-  .shot-ico svg { width: 22px; height: 22px; }
+  .shot-ico svg { width: 23px; height: 23px; }
   .shot-t {
-    font-size: 15.5px;
+    font-size: 16px;
     line-height: 1.35;
     align-self: end;
   }
-  .shot-main .shot-t { font-size: 16px; }
+  .shot-main .shot-t { font-size: 16.5px; }
   .shot-s {
-    font-size: 12px;
+    font-size: 12.5px;
     line-height: 1.5;
-    margin-top: 2px;
+    margin-top: 0;
     align-self: start;
   }
   .shot::after {                        /* 右侧一个小箭头，告诉你能点 */
     content: "";
     position: absolute;
-    right: 14px;
+    right: 16px;
     top: 50%;
     width: 7px;
     height: 7px;
@@ -146,30 +166,42 @@
   }
   a.shot { color: var(--mc-text); }
 
-  /* ---------------- 表单 / 按钮 ---------------- */
+  /* ---------------- 表单 / 按钮 ----------------
+     iOS 的触控目标下限 44px；输入框保持 16px，低于这个会自动放大页面 */
   .row { flex-direction: column; gap: 12px; }
   .row > * { width: 100%; min-width: 0; }
   .field { width: 100%; }
   .field > span { font-size: 12.5px; }
-  .field input, .field select {
-    height: 46px;
-    font-size: 16px;                   /* iOS 低于 16px 会自动放大页面 */
+  .field input, .field select, .field textarea {
+    min-height: 48px;
+    font-size: 16px;
     border-radius: 12px;
     padding: 0 13px;
   }
-  button, .btn { font-size: 14px; border-radius: 12px; }
+  button, .btn { font-size: 14.5px; border-radius: 12px; min-height: 44px; }
   .btn-primary, #run, .row > button {
-    height: 48px;
-    font-size: 15px;
+    height: 50px;
+    font-size: 15.5px;
     font-weight: 600;
   }
-  .btn-ghost { height: 44px; }
+  .btn-ghost { height: 46px; }
+
+  /* 页面里有几处输入框内联了 padding，算下来只有 36px 高，手指点上去发飘。
+     内联样式没写 min-height，所以这一条能压住它们 */
+  input[type="text"], input[type="number"], input[type="search"],
+  input[type="tel"], input[type="email"], input[type="password"], select {
+    min-height: 44px;
+  }
+  /* 勾选框本体只有 16px，改大一点，整行撑到 44 都能点 */
+  .switch { align-items: center; }
+  .switch label { min-height: 44px; display: flex; align-items: center; gap: 9px; }
+  .switch input[type="checkbox"] { width: 20px; height: 20px; flex: none; margin: 0; }
 
   /* 独奏 / 伴奏：三等分，单指好点 */
   .role-seg { width: 100%; padding: 3px; }
-  .role-btn { flex: 1 1 0; height: 40px; font-size: 13.5px; border-radius: 10px; }
+  .role-btn { flex: 1 1 0; min-height: 44px; font-size: 14px; border-radius: 10px; }
   .model-pick { width: 100%; }
-  .model-btn { width: 100%; height: 46px; font-size: 13.5px; }
+  .model-btn { width: 100%; min-height: 48px; font-size: 14px; }
 
   /* 拖拽区：手机上其实用不到，压成一条说明 */
   .drop {
@@ -185,22 +217,22 @@
   .rainbow-bar { border-radius: 7px; }
 
   /* ---------------- 结果区 ---------------- */
-  .kv { grid-template-columns: 82px 1fr; gap: 7px 12px; font-size: 13px; }
+  .kv { grid-template-columns: 82px 1fr; gap: 7px 12px; font-size: 13.5px; }
   .kv .k { font-size: 12.5px; }
   .list { gap: 8px; }
-  .item { padding: 13px 14px; border-radius: 14px; }
-  .item .title { font-size: 14.5px; }
-  .item .body { font-size: 12.5px; }
+  .item { padding: 13px 15px; border-radius: 14px; }
+  .item .title { font-size: 15px; }
+  .item .body { font-size: 13px; }
 
-  .measure-line { min-height: 46px; padding: 10px 0; font-size: 13px; }
+  .measure-line { min-height: 48px; padding: 10px 0; font-size: 13px; }
   .measure-line .m { min-width: 62px; }
 
-  .plan-line { min-height: 48px; }
+  .plan-line { min-height: 50px; }
   .plan-line .bars { min-width: 72px; }
-  .plan-line > .pen-btn { width: 40px; height: 40px; }
+  .plan-line > .pen-btn { width: 44px; height: 44px; }
 
   footer.foot {
-    padding: 24px 16px calc(130px + env(safe-area-inset-bottom, 0px));
+    padding: 24px max(16px, env(safe-area-inset-left, 0px)) calc(126px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-right, 0px));
     font-size: 11.5px;
   }
 
@@ -214,31 +246,43 @@
   .setting-row .label {
     flex: 0 0 auto !important;
     width: 100%;
-    font-size: 13.5px !important;
+    font-size: 14px !important;
   }
-  .setting-row .label small { font-size: 11.5px; line-height: 1.5; }
+  .setting-row .label small { font-size: 12px; line-height: 1.55; }
   .setting-row .ctrl { width: 100%; flex-wrap: wrap; gap: 10px; }
   .setting-row .ctrl select,
   .setting-row .ctrl input:not([type="range"]):not([type="checkbox"]) {
     width: 100% !important;
     min-width: 0 !important;
-    height: 44px;
-    font-size: 15px;
+    min-height: 46px;
+    font-size: 16px;
     border-radius: 11px;
   }
-  .setting-row input[type="range"] { flex: 1 1 100%; min-width: 0 !important; height: 34px; }
-  .seg-btns button { height: 42px; flex: 1 1 0; font-size: 13px; }
-  .sw { width: 46px; height: 26px; border-radius: 13px; }
-  .sw::after { width: 22px; height: 22px; border-radius: 11px; }
+  .setting-row input[type="range"] { flex: 1 1 100%; min-width: 0 !important; height: 36px; }
+  .seg-btns button { min-height: 44px; flex: 1 1 0; font-size: 13.5px; }
+  .sw { width: 48px; height: 28px; border-radius: 14px; }
+  .sw::after { width: 24px; height: 24px; border-radius: 12px; }
   .sw.on::after { left: 22px; }
-  .theme-item { min-height: 48px; padding: 10px 12px; }
+  .theme-item { min-height: 52px; padding: 11px 13px; border-radius: 14px; }
 
   /* ---------------- 账号页 ---------------- */
-  .acc-field input { height: 48px; font-size: 16px; border-radius: 12px; }
+  .acc-field input { min-height: 50px; font-size: 16px; border-radius: 12px; }
   .acc-actions { flex-direction: column; gap: 10px; }
-  .acc-actions .btn-primary, .acc-actions .btn { width: 100%; height: 48px; }
-  .sw-row { padding: 10px 12px; min-height: 56px; border-radius: 14px; }
+  .acc-actions .btn-primary, .acc-actions .btn { width: 100%; min-height: 50px; }
+  .sw-row { padding: 10px 13px; min-height: 58px; border-radius: 14px; }
   .sw-avatar { width: 32px; height: 32px; border-radius: 16px; }
+
+  /* ---------------- 输入框统一兜底 ----------------
+     iOS Safari 有个老毛病：输入框字号小于 16px，一聚焦就自动放大整页，
+     然后你点“完成”才发现页面被推歪了。节拍器那个 BPM 框、反馈弹窗的
+     输入框以前都是 13-14px，正好踩中。这里统一兜到 16，顺带把高度垫到 44。 */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+  textarea,
+  select {
+    font-size: 16px;
+    min-height: 44px;
+  }
+  textarea { min-height: 96px; line-height: 1.6; }
 
   /* ---------------- 节拍器 ----------------
      大字不用 vh，横屏时也不会顶出屏幕 */
@@ -257,20 +301,20 @@
   .metro-actions button {
     flex: 1 1 0;
     min-width: 0;
-    height: 48px;
+    min-height: 50px;
     padding: 0 8px;
-    font-size: 13.5px;
+    font-size: 14px;
     white-space: nowrap;
   }
   .switch { justify-content: flex-start; font-size: 12.5px; line-height: 1.6; text-align: left; }
 
   /* ---------------- 灵动岛 ----------------
-     高度和触控面积重新配：50px 太高，44px 更贴近手机底部手势区 */
+     高度和触控面积重新配：50px 太高，48px 更贴近手机底部手势区 */
   .island {
-    height: 48px;
-    padding: 0 6px;
-    gap: 3px;
-    border-radius: 24px;
+    height: 52px;
+    padding: 0 7px;
+    gap: 4px;
+    border-radius: 26px;
     bottom: calc(12px + env(safe-area-inset-bottom, 0px));
     max-width: calc(100vw - 24px);
     box-shadow:
@@ -278,19 +322,24 @@
       0 2px 8px rgba(18, 20, 32, .10),
       inset 0 1px 0 rgba(255, 255, 255, .9);
   }
-  .island .bpm-wrap { min-width: 66px; height: 38px; }
+  .island .bpm-wrap { min-width: 66px; height: 40px; }
   .island .bpm { font-size: 20px; }
-  .island .meter { min-width: 50px; height: 30px; border-radius: 15px; font-size: 12px; padding: 0 9px; }
-  .island .step, .island .gear, .island .play { width: 34px; height: 34px; border-radius: 17px; }
-  .island .meter-pop { bottom: 54px; }
+  /* 触控目标：原来 36 / 32 是照着“看着好看”定的，手指按上去经常点不中，
+     抬到 42 / 36，离 iOS 那套 44 的规矩更近一点，岛总宽还塞得下 */
+  .island .meter { min-width: 52px; height: 36px; border-radius: 18px; font-size: 12px; padding: 0 9px; }
+  .island .step, .island .gear, .island .play {
+    width: 42px; height: 42px; min-height: 42px; border-radius: 21px;
+  }
+  .island .meter-pop { bottom: 59px; }
 
   /* ---------------- 右下角账号胶囊 ----------------
      原来和岛都贴在 bottom:10，手机上必然叠在一起；抬到岛上面 */
   #mc-user-chip {
     right: 12px;
-    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+    /* 岛占 12 + 52 高，胶囊贴着它上面 6px 停，别悬在半空 */
+    bottom: calc(70px + env(safe-area-inset-bottom, 0px));
     max-width: 52vw;
-    padding: 6px 11px;
+    padding: 7px 12px;
     font-size: 12px;
     border-radius: 999px;
     -webkit-backdrop-filter: blur(10px);
@@ -312,26 +361,37 @@
 
 /* 小屏手机（iPhone SE / 老安卓）再收一档，别让顶栏挤成两行 */
 @media (max-width: 430px) {
-  .nav { padding: 0 8px; gap: 2px; }
+  .nav {
+    padding: env(safe-area-inset-top, 0px) max(8px, env(safe-area-inset-right, 0px)) 0 max(8px, env(safe-area-inset-left, 0px));
+    gap: 2px;
+  }
   .brand { font-size: 13px; letter-spacing: 0; }
-  .nav-links a { padding: 0 7px; font-size: 11.5px; }
-  .page { padding: 14px 12px calc(118px + env(safe-area-inset-bottom, 0px)); }
+  .nav-links a { padding: 0 8px; font-size: 12px; }
+  /* 手机上标题 24px 一行塞不下，掉成两行很难看；压到 21-23 一行刚好 */
+  h1 { font-size: clamp(21px, 5.6vw, 24px); line-height: 1.28; }
+  .page {
+    padding: 12px max(12px, env(safe-area-inset-right, 0px)) calc(112px + env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
+  }
   .card { padding: 16px 14px; border-radius: 16px; }
-  .shot { padding: 12px; column-gap: 10px; }
-  .shot-ico { width: 40px; height: 40px; border-radius: 12px; }
+  .shot { padding: 12px 14px; column-gap: 10px; }
+  .shot-ico { width: 42px; height: 42px; border-radius: 12px; }
   .kv { grid-template-columns: 74px 1fr; }
   .dots { gap: 9px; }
   .dot { width: 12px; height: 12px; }
-  .metro-actions button { font-size: 12.5px; padding: 0 4px; }
+  .metro-actions button { font-size: 13px; padding: 0 4px; }
   #mc-user-chip { max-width: 60vw; font-size: 11.5px; }
 }
 
 /* 窄屏导航：390 宽时品牌字+五个入口需要 419px，会挤出屏幕。
    420 以下把品牌让给标题，五个入口居中排满一行，字反而能放大一点。 */
 @media (max-width: 420px) {
-  .brand { display: none; }
-  .nav-links { justify-content: center; gap: 5px; }
-  .nav-links a { padding: 0 10px; font-size: 12.5px; }
+  /* 之前这里直接把品牌名藏了，结果 393 宽的手机顶上光秃秃一片；
+     压小字号挤一挤，五个入口一样放得下 */
+  .brand { display: flex; font-size: 12px; letter-spacing: 0; margin-right: 2px; }
+  .nav-links { justify-content: flex-end; gap: 3px; margin-left: auto; }
+  .nav-links a { padding: 0 9px; font-size: 12px; }
+  /* 五个入口每个只有 38px 宽，拇指横扫容易点错隔壁；抬到 42 还能塞进 393 */
+  .nav-links a { min-width: 42px; }
 }
 
 /* 超窄屏（320～360）只留导航，品牌字让位，保证五个入口都在一行 */
@@ -346,9 +406,127 @@
   a, button, .shot, .item, .plan-line, .setting-row, .sw-row, .theme-item {
     -webkit-tap-highlight-color: transparent;
   }
+  /* 松手要有回弹曲线，不然按下去是「啪」一下、松手是「弹」一下，手感发飘 */
+  a, button, .shot, .item, .theme-item {
+    transition: transform .18s cubic-bezier(.24, .72, .26, 1), background-color .18s, border-color .18s, color .18s;
+  }
   a:active, button:active, .shot:active, .item:active, .theme-item:active {
     transform: scale(.985);
-    transition-duration: .08s;
+    transition-duration: .06s;
   }
   .nav-links a:active { transform: scale(.94); }
+}
+
+/* 横屏 / 小高度：首屏标题和节拍器别再占满整屏 */
+@media (max-width: 900px) and (max-height: 500px) and (orientation: landscape) {
+  :root { --mc-nav-h: calc(44px + env(safe-area-inset-top, 0px)); }
+  .nav { height: var(--mc-nav-h); }
+  .page { padding-top: 10px; }
+  h1 { font-size: 20px; margin-bottom: 4px; }
+  .sub { margin-bottom: 10px; }
+  .metro-stage { padding: 10px 12px 8px; }
+  .metro-big { font-size: clamp(42px, 12vh, 60px); }
+  .dots { margin: 8px 0 4px; }
+  .metro-actions { margin-top: 10px; }
+  .island { bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+  #mc-user-chip { bottom: calc(66px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* 系统开了“减少动态效果”就别再跑页面入场，尊重 iOS 的辅助功能设置 */
+@media (max-width: 768px) and (prefers-reduced-motion: reduce) {
+  .page, .page h1, .card, .shot, .item, .plan-line, .island {
+    animation: none !important;
+    transition-duration: .01s !important;
+  }
+}
+
+/* 手机端：极光/流光这两套“重特效”主题做降级。
+   桌面上那套是好看的——多层无限动画 + backdrop-filter blur(20~22px)，
+   中低端手机扛不住，切页、滚动会一顿一顿。规则：光帘保留但放慢，
+   卡片的旋转渐变、扫光、文字流光全停，玻璃模糊关掉换实色。 */
+@media (max-width: 768px) {
+  html[data-theme="极光"] body::before,
+  html[data-theme="极光"] body::after,
+  html[data-theme="流光"] body::before {
+    animation-duration: 90s !important;
+    animation-timing-function: linear !important;
+  }
+  html[data-theme="极光"] .card,
+  html[data-theme="极光"] h1,
+  html[data-theme="极光"] .theme-item.on .swatch,
+  html[data-theme="流光"] .card,
+  html[data-theme="流光"] h1,
+  html[data-theme="流光"] .brand span,
+  html[data-theme="流光"] .btn-primary,
+  html[data-theme="流光"] .nav::after {
+    animation: none !important;
+  }
+  html[data-theme="极光"] .card,
+  html[data-theme="极光"] .island,
+  html[data-theme="流光"] .card,
+  html[data-theme="流光"] .island {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+/* 右下角那个账号胶囊是浮在内容上的，一直全亮会把下面的字压得很脏。
+   平时压到六成透明、按下去才全亮，既留着入口又不抢内容。 */
+@media (max-width: 768px) {
+  #mc-user-chip {
+    opacity: .62;
+    transition: opacity .25s var(--mc-ease, ease), transform .18s var(--mc-ease, ease);
+  }
+  #mc-user-chip:active,
+  #mc-user-chip:focus-visible { opacity: 1; }
+}
+
+/* iOS 的经典坑：输入框字号小于 16px，一点进去 Safari 就把整页放大，
+   收起键盘还不缩回来，页面像被人怼近了看。手机上一律顶到 16px。 */
+@media (max-width: 768px) {
+  input[type="text"],
+  input[type="number"],
+  input[type="search"],
+  input[type="tel"],
+  input[type="email"],
+  input[type="password"],
+  input:not([type]),
+  select,
+  textarea,
+  .island input.bpm-input {
+    font-size: 16px !important;
+  }
+  /* 输入框变高了会把设置页那几行挤开，行高收一点补回来 */
+  input[type="text"], input[type="number"], select, textarea { padding: 8px 12px; }
+}
+
+/* 上传列表在手机上别再一行塞五样东西：第 N 页 + 文件名 + 大小 + 上移 + 移除，
+   375 宽度下文件名会被挤成一两个字。这里让文件名单独占第二行，
+   把 KB 收进第一行右侧，两个按钮并到文件名行末尾，点击区域都给到 34px 以上。 */
+@media (max-width: 768px) {
+  .file-item {
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    padding: 9px 12px;
+  }
+  .file-item .file-no { order: 1; }
+  .file-item .path { order: 2; margin-left: auto; font-size: 11px; }
+  .file-item b {
+    order: 3;
+    flex: 1 1 100%;
+    padding-right: 2px;
+    line-height: 1.45;
+  }
+  .file-item button {
+    order: 4;
+    min-width: 34px;
+    min-height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12.5px;
+  }
+  /* 上移键在手机上单独占右边，移除键挨着它 */
+  .file-item button[data-up] { margin-left: auto !important; }
+  .file-item button[data-i] { margin-left: 0 !important; }
 }

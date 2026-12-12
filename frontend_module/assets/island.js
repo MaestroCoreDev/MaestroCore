@@ -101,20 +101,20 @@
     el.className = "island";
     el.id = "mc-island";
     el.innerHTML = `
-      <div class="play" title="开始 / 暂停">
+      <div class="play" data-tip="开始 / 暂停" aria-label="开始 / 暂停">
         <svg class="ico-play" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5l12 7-12 7z"/></svg>
         <svg class="ico-pause" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="7" y="5" width="3.4" height="14"/><rect x="13.6" y="5" width="3.4" height="14"/></svg>
       </div>
-      <div class="meter" title="点击切换拍号">
+      <div class="meter" data-tip="点击切换拍号" aria-label="拍号">
         <span class="m-text"></span><span class="caret">▾</span>
         <div class="meter-pop"></div>
       </div>
-      <div class="step minus" title="减慢（长按连续减）">−</div>
+      <div class="step minus" data-tip="减慢（长按连续减）" aria-label="减慢"><i class="glyph"></i></div>
       <div class="bpm-wrap">
         <div class="bpm"><span class="num"></span><small>BPM</small></div>
       </div>
-      <div class="step plus" title="加快（长按连续加）">+</div>
-      <div class="gear" title="节拍器设置">
+      <div class="step plus" data-tip="加快（长按连续加）" aria-label="加快"><i class="glyph"></i></div>
+      <div class="gear" data-tip="节拍器设置" aria-label="节拍器设置">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
           <circle cx="12" cy="12" r="3"/>
           <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.2a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.54 15a1.7 1.7 0 0 0-1.56-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.8 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.54a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.46 9c.14.35.5.66 1.56 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/>
@@ -124,26 +124,46 @@
 
     // 拍号小面板
     const pop = el.querySelector(".meter-pop");
+    let popCloseTimer = null;
     pop.onclick = (e) => e.stopPropagation();
     METERS.forEach((m) => {
       const b = document.createElement("button");
       b.textContent = m;
-      b.onclick = () => { setMeter(m); pop.classList.remove("open"); };
+      b.onclick = () => { setMeter(m); openPop(false); };
       pop.appendChild(b);
     });
 
+    /* 开 / 关面板统一走这里：除了面板自己的 .open，还得同步岛上的 .pop-open。
+       岛平时挂着 clip-path（把圆角外的毛边切干净），而面板是往上弹出岛的边界的，
+       光有 clip-path 会把整块面板裁没：看着像点不动，其实看不见也点不着。 */
+    function openPop(open) {
+      pop.classList.toggle("open", open);
+      clearTimeout(popCloseTimer);
+      if (open) {
+        el.classList.add("pop-open");
+        el.querySelectorAll(".meter-pop button").forEach((b) => {
+          b.classList.toggle("on", b.textContent === state.meter);
+        });
+      } else {
+        /* 关的时候不能立刻摘掉 .pop-open：岛的 clip-path 一恢复，面板在下一帧
+           就被整块裁掉，0.63s 的收起动画等于白做，看着就是“啪一下没了”。
+           等收起动画播完（630ms，多留 30ms 余量）再把裁剪收回去。 */
+        popCloseTimer = setTimeout(() => {
+          el.classList.remove("pop-open");
+        }, 660);
+      }
+    }
+
     el.querySelector(".meter").onclick = (e) => {
       e.stopPropagation();
-      pop.classList.toggle("open");      el.querySelectorAll(".meter-pop button").forEach((b) => {
-        b.classList.toggle("on", b.textContent === state.meter);
-      });
+      openPop(!pop.classList.contains("open"));
     };
     document.addEventListener("click", (e) => {
-      if (!el.contains(e.target)) pop.classList.remove("open");
+      if (!el.contains(e.target)) openPop(false);
     });
 
-    el.querySelector(".minus").title = "减慢（长按连续减）";
-    el.querySelector(".plus").title = "加快（长按连续加）";
+    el.querySelector(".minus").dataset.tip = "减慢（长按连续减）";
+    el.querySelector(".plus").dataset.tip = "加快（长按连续加）";
     holdStep(el.querySelector(".minus"), -1);
     holdStep(el.querySelector(".plus"), +1);
 
@@ -202,15 +222,62 @@
     });
 
     // 双击岛身收回。加减、播放、拍号、齿轮这几个键有单击语义，双击它们就放过去
-    el.title = "双击这里可以把它收起来";
+    // （拍号也算：连着点两下拍号只是开关面板，别把岛给收了）
+    el.dataset.tip = "双击这里可以把它收起来";
     el.addEventListener("dblclick", (e) => {
-      if (e.target.closest(".play, .gear, .step, .meter-pop")) return;
+      if (e.target.closest(".play, .gear, .step, .meter, .meter-pop")) return;
       hide();
     });
 
     document.body.appendChild(el);
     applyGlass();
     render();
+
+    /* 自己画的气泡提示：原生 title 在岛轻微浮动、指针擦过边缘时会一遍遍重新
+       弹出收回，看着就是“一直在抖”。这里进入元素 480ms 才弹一次，用
+       position:fixed 定在那儿，鼠标不离开就不再动。 */
+    let tip = null, tipTimer = null;
+    function tipHide() {
+      clearTimeout(tipTimer);
+      if (tip) tip.classList.remove("on");
+    }
+    function tipShow(target) {
+      const text = target.getAttribute("data-tip");
+      if (!text) return;
+      clearTimeout(tipTimer);
+      tipTimer = setTimeout(() => {
+        if (!tip) {
+          tip = document.createElement("div");
+          tip.className = "mc-tip";
+          tip.setAttribute("aria-hidden", "true");
+          document.body.appendChild(tip);
+        }
+        tip.textContent = text;
+        tip.classList.add("on");
+        const r = target.getBoundingClientRect();
+        /* 以目标水平中心为轴（CSS 里 transform: translateX(-50%)）；
+           贴屏幕边的时候把气泡夹回可视区，别让它出去一半，
+           夹了多少就把尖角朝反方向挪同样的距离，箭头始终指着目标。 */
+        const box = tip.getBoundingClientRect();
+        const half = (box.width || 120) / 2;
+        let x = r.left + r.width / 2;
+        const clamped = Math.max(half + 8, Math.min(window.innerWidth - half - 8, x));
+        tip.style.left = Math.round(clamped) + "px";
+        tip.style.top = Math.round(r.bottom + 9) + "px";
+        tip.style.setProperty("--tip-dx", Math.round(x - clamped) + "px");
+      }, 480);
+    }
+    el.addEventListener("pointerover", (e) => {
+      if (e.pointerType === "touch") return;
+      const t = e.target.closest("[data-tip]");
+      if (t && el.contains(t)) tipShow(t);
+    });
+    el.addEventListener("pointerout", (e) => {
+      const t = e.target.closest("[data-tip]");
+      if (t && !(e.relatedTarget && t.contains(e.relatedTarget))) tipHide();
+    });
+    el.addEventListener("pointerdown", tipHide);
+    window.addEventListener("scroll", tipHide, { passive: true });
     return el;
   }
 
@@ -360,13 +427,17 @@
   }
 
   /* 收好以后盯着点：万一有别的东西把它的尺寸/位置又改回去（有时候会闪一下
-     整个岛又冒出来），立刻摁回那颗圆，不留“收回之后中间又冒出个岛”的残影 */
+     整个岛又冒出来），立刻摁回那颗圆，不留“收回之后中间又冒出个岛”的残影。
+     残影只出现在收起后那一两秒，所以只盯 2.4 秒就收手 ——
+     以前是一直每 200ms 量一次尺寸，手机揣兜里也在量，白耗电。 */
   let dockWatch = null;
+  let dockTicks = 0;
   function watchDock() {
     if (dockWatch) clearInterval(dockWatch);
+    dockTicks = 0;
     dockWatch = setInterval(() => {
       const el = document.getElementById("mc-island");
-      if (!el || !el.classList.contains("docked")) {
+      if (!el || !el.classList.contains("docked") || ++dockTicks > 12) {
         clearInterval(dockWatch); dockWatch = null; return;
       }
       const r = el.getBoundingClientRect();
@@ -406,6 +477,7 @@
     if (!el || el.classList.contains("collapsed")) return;
     const pop = el.querySelector(".meter-pop");
     if (pop) pop.classList.remove("open");
+    el.classList.remove("pop-open");
 
     const r = el.getBoundingClientRect();
     const c = mobileCorner();
@@ -467,7 +539,8 @@
     el.classList.add("collapsed");
     void el.offsetWidth;                 // 强制回流，别让浏览器把两帧合并
     el.classList.remove("collapsed", "float-glow");
-    el.title = "双击这里可以把它收起来";
+    el.removeAttribute("title");
+    el.dataset.tip = "双击这里可以把它收起来";
     fly(el, (state.anim ? MOBILE_MS_UNDOCK : 1) + 140);
 
     const instant = !state.anim;
@@ -504,6 +577,7 @@
     const seq = ++animSeq;
     const pop = el.querySelector(".meter-pop");
     if (pop) pop.classList.remove("open");
+    el.classList.remove("pop-open");
     const r = el.getBoundingClientRect();
     boxW = r.width;
     boxH = r.height;
@@ -733,12 +807,14 @@
 
   /* ---------------- 初始化 ---------------- */
   function boot() {
+    /* 全站皮肤先刷一遍：玻璃档位 + 动画总开关写在 <html> 上，
+       账号页虽然不挂岛，也一样要吃这两个设置，不然它永远停在 HTML 里写死的 liquid/on */
+    applyGlass();
     /* 账号页（登录 / 注册）不需要节拍器那套，直接不挂岛；
        页面写 <body data-island="off"> 就能关掉 */
     if (document.body && document.body.getAttribute("data-island") === "off") return;
     injectFilter();
     build();
-    applyGlass();          // 进页面就先按存着的档位刷一遍，别等用户去设置页点一次才生效
     bootMetronome();
     window.addEventListener("resize", () => {
       if (dockWatch) placeDock();
@@ -753,15 +829,31 @@
         el.style.borderRadius = (c.size / 2) + "px";
       }
     });
-    /* 收成左下角那颗圆之后，页面从它下面滑过时让投影散开一层，
-       看着才像“浮”在内容上面，而不是贴死在屏幕上 */
-    let glowTimer = null;
+    /* 收起成圆之后，页面从它下面滑过时让投影散开一层，
+       看着才像“浮”在内容上面，而不是贴死在屏幕上；
+       展开时反过来压淡一点，别把正文压住。两件事合到一个监听里，
+       再用 rAF 每帧最多算一次 —— 以前是两条 scroll 各查一遍 DOM。 */
+    let glowTimer = null, yieldTimer = null, lastY = window.scrollY, scrollTick = false;
     window.addEventListener("scroll", () => {
-      const el = document.getElementById("mc-island");
-      if (!el || !el.classList.contains("collapsed")) return;
-      el.classList.add("float-glow");
-      clearTimeout(glowTimer);
-      glowTimer = setTimeout(() => el.classList.remove("float-glow"), 700);
+      if (scrollTick) return;
+      scrollTick = true;
+      requestAnimationFrame(() => {
+        scrollTick = false;
+        const y = window.scrollY;
+        if (Math.abs(y - lastY) < 6) return;   // 回弹、地址栏伸缩那种几像素的抖动，不算滚动
+        lastY = y;
+        const el = document.getElementById("mc-island");
+        if (!el) return;
+        if (el.classList.contains("collapsed")) {
+          el.classList.add("float-glow");
+          clearTimeout(glowTimer);
+          glowTimer = setTimeout(() => el.classList.remove("float-glow"), 700);
+        } else {
+          document.body.classList.add("mc-scrolling");
+          clearTimeout(yieldTimer);
+          yieldTimer = setTimeout(() => document.body.classList.remove("mc-scrolling"), 600);
+        }
+      });
     }, { passive: true });
     document.documentElement.classList.add("mc-island-ready");
   }

@@ -23,7 +23,6 @@ current_dir = os.path.dirname(os.path.abspath(__file__))
 app_root = os.path.dirname(current_dir)
 
 input_img = os.path.join(app_root, "test.png")
-rectified_img = os.path.join(app_root, "test_rectified.png")
 
 
 def _import_ai_module():
@@ -49,12 +48,19 @@ def _clean_up(rectified_paths, session=None):
     for path in rectified_paths:
         teaser = os.path.splitext(path)[0] + "_teaser.png"
         for src in (teaser, path):
-            if os.path.exists(src):
+            if not os.path.exists(src):
+                continue
+            dst = os.path.join(str(folder), "preview", os.path.basename(src))
+            # 这次矫正图本来就写在会话的 preview/ 里，别自己搬给自己
+            if os.path.abspath(src) == os.path.abspath(dst):
+                continue
+            try:
+                shutil.move(src, dst)
+            except (OSError, FileNotFoundError):
                 try:
-                    shutil.move(src, os.path.join(str(folder), "preview",
-                                                   os.path.basename(src)))
-                except (OSError, FileNotFoundError):
                     shutil.move(src, os.path.join(str(folder), os.path.basename(src)))
+                except (OSError, FileNotFoundError):
+                    pass
     print("副产物已归类，根目录只留成品。")
 
 
@@ -83,6 +89,20 @@ def _archive_score(xml_path, payload, session=None):
 
 def run_pipeline(input_paths=None, tempo_spec=None, instrument=None, provider="doubao",
                  title=None, role=None):
+    """流水线入口：不管成功、失败还是中途 return，都保证收掉这次的调试会话。"""
+    try:
+        return _run_pipeline_impl(input_paths, tempo_spec=tempo_spec, instrument=instrument,
+                                  provider=provider, title=title, role=role)
+    finally:
+        try:
+            import debug_store  # 同一个模块对象，会话是全局的
+            debug_store.end_session()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _run_pipeline_impl(input_paths=None, tempo_spec=None, instrument=None, provider="doubao",
+                       title=None, role=None):
     print("========================================")
     print("         启动 MaestroCore 引擎          ")
     print("========================================")
@@ -108,24 +128,31 @@ def run_pipeline(input_paths=None, tempo_spec=None, instrument=None, provider="d
     # --- 步骤 1：图像矫正（逐页矫正）---
     print(f"\n>>> [模块 1/3] 启动图像自动矫正（{page_count} 页）...")
     rectify_script = os.path.join(app_root, "rectify_module", "rectify.py")
+    # 每次运行单独一个 ASCII 目录：HOMR 里的 OpenCV 读不了中文路径，
+    # 会话文件夹名带曲名/“流水线”就会直接报「file format is not supported」。
+    # 目录用时间戳 + PID 保证不撞，收尾再统一挪进 temp_debug 的中文会话目录。
+    out_dir = os.path.join(app_root, "temp_debug", f"_run_{time.strftime('%Y%m%d_%H%M%S')}_{os.getpid()}")
+    try:
+        os.makedirs(out_dir, exist_ok=True)
+    except OSError:
+        out_dir = app_root
     rectified_paths = []
     for idx, src in enumerate(input_paths, start=1):
-        if page_count == 1:
-            out = rectified_img
-        else:
-            out = os.path.join(app_root, f"page{idx}_rectified.png")
+        out = os.path.join(out_dir, f"page{idx}_rectified.png")
         print(f"   第 {idx}/{page_count} 页：{os.path.basename(src)}")
-        # 输出路径是固定的 test_rectified.png / pageN_rectified.png，先删旧的：
-        # 否则这次矫正失败时，会拿上一次的旧图去识别，谱子直接错成另一首
+        # 先删旧的：否则这次矫正失败时，会拿上一次的旧图去识别，谱子直接错成另一首
         try:
             if os.path.exists(out):
                 os.remove(out)
         except OSError as exc:
             print(f"    [警告] 旧矫正图删不掉：{exc}")
         try:
-            subprocess.run([sys.executable, rectify_script, src, out], timeout=180)
+            proc = subprocess.run([sys.executable, rectify_script, src, out], timeout=180)
         except subprocess.TimeoutExpired:
             print(f"    [中断] 第 {idx} 页矫正超过 180 秒，先停下。")
+            return None
+        if proc.returncode != 0:
+            print(f"    [中断] 第 {idx} 页矫正进程退出码 {proc.returncode}，先停下。")
             return None
         if not os.path.exists(out):
             print(f"    [中断] 第 {idx} 页矫正没有产出图片，先停下。")
@@ -135,7 +162,6 @@ def run_pipeline(input_paths=None, tempo_spec=None, instrument=None, provider="d
     # --- 步骤 2：HOMR 识别（多页会合并成一份 MusicXML）---
     print(f"\n>>> [模块 2/3] 启动 HOMR 谱面识别（{page_count} 页合并）...")
     homr_dir = os.path.join(app_root, "homr_module", "homr-main")
-    os.chdir(homr_dir)
 
     # 识别过程很吵，日志收进 temp_debug，终端只留一行会跳秒的进度
     log_file = None
@@ -157,15 +183,23 @@ def run_pipeline(input_paths=None, tempo_spec=None, instrument=None, provider="d
     except OSError as exc:
         print(f"    [警告] 旧 MusicXML 删不掉：{exc}")
 
+    # 关键：只给子进程设 cwd，绝不 os.chdir 改自己的进程。
+    # 以前识别一开始就把整个服务的工作目录挪进 homr，异常时还回不来，
+    # 别的页面/任务读相对路径就会全部错位。
+    env = os.environ.copy()
+    env["PYTHONPATH"] = homr_dir + os.pathsep + env.get("PYTHONPATH", "")
     proc = subprocess.Popen([sys.executable, "-m", "homr.main", *rectified_paths],
+                            cwd=homr_dir, env=env,
                             stdout=log_file or subprocess.DEVNULL,
                             stderr=subprocess.STDOUT)
 
     if ticker:
         ticker.start()
     # 加死线：以前 homr 卡住（坏图/内存不足）会一直等下去，前端就永远停在
-    # 「识别中」，用户只能刷新，锁也一直不释放。按页数给 180 秒/页，最少 5 分钟。
-    deadline = time.time() + max(300, 180 * page_count)
+    # 「识别中」，用户只能刷新，锁也一直不释放。
+    # 单页给 10 分钟：CPU 跑整页总谱时一个谱表就要几秒，300 秒会在第 7 个谱表被砍。
+    max_wait = max(600, 420 * page_count)
+    deadline = time.time() + max_wait
     timed_out = False
     while proc.poll() is None:
         if time.time() > deadline:
@@ -181,13 +215,15 @@ def run_pipeline(input_paths=None, tempo_spec=None, instrument=None, provider="d
         ticker.stop()
     if log_file:
         log_file.close()
+
     if timed_out:
-        print(f"    [中断] HOMR 超过 {max(300, 180 * page_count)} 秒没出结果，已强制结束。")
+        print(f"    [中断] HOMR 超过 {max_wait} 秒没出结果，已强制结束。")
+        print(f"    识别日志留在：{log_path}" if log_path else "")
+        return None
     print(f"    识别完成（进程退出码 {proc.returncode}）")
 
     # homr 的输出文件名跟着第一张图走
     result_xml = os.path.splitext(rectified_paths[0])[0] + ".musicxml"
-    os.chdir(app_root)
 
     if not os.path.exists(result_xml):
         print("[中断] HOMR 没有生成 MusicXML，后面两步跳过。")

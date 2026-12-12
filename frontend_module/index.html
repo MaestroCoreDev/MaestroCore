@@ -2,13 +2,16 @@
 <html lang="zh-CN" data-glass="liquid" data-anim="on">
 <head>
 <meta charset="utf-8">
+<script src="assets/config.js?v=1215"></script>
+<script>/* 没登录就地拦下：页面还没画出来就跳账号页，不会先闪一下再被弹回 */ (function(){try{if(window.MC_PREVIEW)return;if(location.protocol==="file:")return;if(/account\.html$/i.test(location.pathname))return;if(localStorage.getItem("mc.auth"))return;var n=(location.pathname.split("/").pop()||"index.html")+location.search;try{localStorage.setItem("mc.next",n);}catch(e){}location.replace("account.html");}catch(e){}})();</script>
+<script>(function(){try{var d=document.documentElement,g=localStorage.getItem("mc.glass");if(g==="none"||g==="frosted"||g==="liquid")d.setAttribute("data-glass",g);if(localStorage.getItem("mc.anim")==="off")d.setAttribute("data-anim","off");var th=localStorage.getItem("mc.theme");if(th){if(th==="默认")d.removeAttribute("data-theme");else d.setAttribute("data-theme",th);}}catch(e){}})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>MaestroCore · 谱面识别与练琴方案</title>
 <link rel="stylesheet" href="/theme.css">
-<link rel="stylesheet" href="assets/base.css">
-<link rel="stylesheet" href="assets/island.css">
-<link rel="stylesheet" href="assets/aura.css">
-<link rel="stylesheet" href="assets/release.css">
+<link rel="stylesheet" href="assets/base.css?v=1250">
+<link rel="stylesheet" href="assets/island.css?v=1245">
+<link rel="stylesheet" href="assets/aura.css?v=1242">
+  <link rel="stylesheet" href="assets/aurora.css?v=1203">
 <link rel="icon" href="assets/img/favicon.ico">
 <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
 <meta name="theme-color" content="#f6f6f8">
@@ -18,7 +21,8 @@
 <meta property="og:image:height" content="640">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://MaestroCore.cn/assets/img/cover.png">
-<link rel="stylesheet" href="assets/mobile.css">
+<link rel="stylesheet" href="assets/eggs.css?v=1222">
+<link rel="stylesheet" href="assets/mobile.css?v=1244" media="(max-width: 768px)">
 </head>
 <body data-page="index">
 
@@ -143,7 +147,7 @@
       </label>
       <label class="field" style="margin:0">
         <span>速度（可留空，格式 1:96,13:120）</span>
-        <input type="text" id="tempo" placeholder="留空就自动读谱面上的速度">
+        <input type="text" id="tempo" placeholder="留空就自动读谱面上的速度" inputmode="numeric" autocomplete="off">
       </label>
     </div>
 
@@ -166,16 +170,30 @@
   </div>
 </div>
 
-<footer class="foot">MaestroCore · 谱面识别基于开源项目 homr（AGPL-3.0）· 本项目同样以 AGPL-3.0 开源</footer>
+<footer class="foot">MaestroCore · 谱面识别基于开源项目 homr（AGPL-3.0）· 本项目同样以 AGPL-3.0 开源<a class="beian" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">陕ICP备2026037202号-1</a></footer>
 
-<script src="assets/metronome.js"></script>
-<script src="assets/auth-guard.js"></script>
-<script src="assets/island.js"></script>
-<script src="assets/direct_ai.js"></script>
-<script src="assets/pencil.js"></script>
-<script src="assets/app.js"></script>
-<script src="assets/release.js"></script>
+<script src="assets/metronome.js?v=1242"></script>
+<script src="assets/auth-guard.js?v=1242"></script>
+<script src="assets/island.js?v=1248"></script>
+<script src="assets/notice.js?v=1242"></script>
+<script src="assets/direct_ai.js?v=1242"></script>
+<script src="assets/pencil.js?v=1242"></script>
+<script src="assets/app.js?v=1257"></script>
 </body>
 </html>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 

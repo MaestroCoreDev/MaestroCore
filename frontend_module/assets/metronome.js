@@ -55,6 +55,38 @@
     let ctx = null, master = null, timer = null;
     let nextNoteTime = 0;
     let beatSerial = 0;
+    /* 已经画到屏幕上的拍序号：视觉回调靠它去重，
+       迟到的老拍不会再盖掉新拍，也不会被一刀切成“全不画” */
+    let firedSerial = -1;
+    /* 个别手机浏览器 / 省电模式下，AudioContext.currentTime 会“睡着”不往前走：
+       引擎按它算下一拍，结果永远只排得出第一拍，声音一下、小圆点停在第一个不动。
+       这里做个看门狗——连续几轮都发现它没动，就用系统时间给时钟补差，
+       页面照常一拍一拍走；音频时钟后来恢复了，补差清掉，重新对齐。 */
+    let clockSkew = 0;
+    let lastRawTime = -1;
+    let lastRealTime = 0;
+    let stallTicks = 0;
+    function audioNow() {
+      if (!ctx) return 0;
+      const raw = ctx.currentTime;
+      const real = (typeof performance !== "undefined" ? performance.now() : Date.now()) / 1000;
+      if (lastRealTime === 0) {
+        lastRealTime = real;
+        lastRawTime = raw;
+        return raw;
+      }
+      const dt = real - lastRealTime;
+      lastRealTime = real;
+      if (Math.abs(raw - lastRawTime) < 0.0005) {
+        stallTicks += 1;
+      } else {
+        stallTicks = 0;
+        lastRawTime = raw;
+        clockSkew = 0;          // 音频时钟活着：别再加补差，回到真时钟
+      }
+      if (stallTicks >= 3) clockSkew += dt;
+      return raw + clockSkew;
+    }
     /* 平时只往后排 120ms：够稳、又不会让暂停/改速有明显的延迟
        （120ms 就是常规的“预排窗口”）。 */
     const BASE_LOOKAHEAD = 0.12;
@@ -89,6 +121,15 @@
       master.connect(ctx.destination);
       return ctx;
     }
+
+    /* 回到前台时立刻把上下文叫醒，并把下一拍重新对齐到现在——
+       手机锁屏几分钟再解锁，节拍器不该先哑半秒、也不该一口气补响一串。 */
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState !== "visible") return;
+      if (!state.running || state.paused || !ctx) return;
+      try { if (ctx.state === "suspended") ctx.resume(); } catch (_) { /* ignore */ }
+      nextNoteTime = audioNow() + 0.06;
+    });
 
     /* ---------------- 发声 ---------------- */
     function scheduleClick(time, accent) {
@@ -146,8 +187,17 @@
 
       scheduleClick(when, accent);
 
-      const delay = Math.max(0, (when - ctx.currentTime) * 1000);
+      const delay = Math.max(0, (when - audioNow()) * 1000);
+      /* 视觉回调的迟到处理，别用“晚了多少毫秒就丢”——那套太看设备脸色：
+         音频设备延迟大一点、主线程卡一下，每一拍都能被判成迟到，结果声音照响、
+         小圆点一个都不亮，看着就是“拍点卡死”。
+         改成用拍序号判重：回调里只认“比已经画过的那一拍更新”的，
+         卡顿恢复时积压的一串只会画最后一拍（不会突突突跳一串），
+         正常节奏下每拍都画，一拍都不会丢。 */
+      const mySerial = beatSerial;
       setTimeout(() => {
+        if (mySerial <= firedSerial) return;
+        firedSerial = mySerial;
         if (options.onBeat) options.onBeat({
           measure: measureNo, beat: beatNo, beats: beatsNow,
           bpm: bpmNow, beatType: state.beatType, accent,
@@ -200,13 +250,20 @@
     /* ---------------- 主循环 ---------------- */
     function loop() {
       if (!ctx) return;
+      /* 手机锁屏、切到别的 App、接个电话，浏览器会把 AudioContext 挂起。
+         以前回来之后照样有数拍、圆点也在走，就是没声音——得手动停一下再开。
+         这里每轮顺手把挂起的上下文叫醒，回来自动接着响。 */
+      if (state.running && !state.paused && ctx.state === "suspended") {
+        try { ctx.resume(); } catch (_) { /* ignore */ }
+      }
+      const now = audioNow();
       /* 主线程被别的事按太久（比如岛在飞、页面在重排），已经错过这一拍的落点：
          不要拿过去的时间补发——那会一口气连响好几下；直接从“现在”重新起拍，
          这一小节剩下的拍子照常往下走，听感上就是安静一下接着走 */
-      if (nextNoteTime < ctx.currentTime - 0.03) {
-        nextNoteTime = ctx.currentTime + 0.04;
+      if (nextNoteTime < now - 0.03) {
+        nextNoteTime = now + 0.04;
       }
-      while (nextNoteTime < ctx.currentTime + lookahead) {
+      while (nextNoteTime < now + lookahead) {
         scheduleBeat();
       }
     }
@@ -233,7 +290,7 @@
           state.measure = 1;
         }
         applyMeterFor(state.measure);
-        nextNoteTime = ctx.currentTime + 0.06;
+        nextNoteTime = audioNow() + 0.06;
         clearInterval(timer);
         timer = setInterval(loop, tickMs);
         loop();
@@ -264,7 +321,7 @@
             master.gain.setValueAtTime(state.volume, ctx.currentTime);
           } catch (_) { /* ignore */ }
         }
-        nextNoteTime = ctx.currentTime + 0.06;
+        nextNoteTime = audioNow() + 0.06;
         clearInterval(timer);
         timer = setInterval(loop, tickMs);
       },
@@ -279,6 +336,17 @@
           try { ctx.close(); } catch (_) { /* ignore */ }
           ctx = null;
         }
+        /* 时钟看门狗和拍序号一起归零：
+           旧 ctx 关了以后新 ctx 的 currentTime 又从 0 开始，补差、stallTicks
+           这些还留着的话，重开第一拍会按旧时间算延时，听着就是“点了没反应”
+           或者“一上来连响两下”。 */
+        clockSkew = 0;
+        stallTicks = 0;
+        lastRawTime = -1;
+        lastRealTime = 0;
+        nextNoteTime = 0;
+        beatSerial = 0;
+        firedSerial = -1;
       },
 
       toggle() {

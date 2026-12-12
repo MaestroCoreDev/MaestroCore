@@ -2,10 +2,45 @@
 (function () {
   "use strict";
 
-  const KEY = "mc.seenRelease";
+  const KEY = "mc.seenRelease";       // 旧版：只记一条
+  const LIST_KEY = "mc.seenReleases"; // 新版：记一整个列表，按版本号约定哪天弹
 
-  // 新的一条加在数组最前面，越往下越旧。major: true = 大版本（进站弹窗）；不写 major = 小更新（只在弹窗里翻得到）
+  // 新的一条加在数组最前面，越往下越旧。
+  // major: true = 大版本，进站时弹；没标 major 的小更新只在「查看更新」里翻得到，不弹。
   const RELEASES = [
+    {
+      version: "1.1.2",
+      date: "2026-12-09",
+      major: true,
+      title: "今日运势上线；首屏瘦身，低配机器自动降档",
+      summary: "这一版把「今日运势」塞进了彩蛋，顺手把首屏体积砍掉一截，识谱上传、多端同步和节拍器也一起收拾了。",
+      items: [
+        "今日运势：点开直接出数字，不再从 0 往上滚；范围锁死 0–100；抽到 5 分及以下（含 5）会先让你签一份「附加使用条款」，同一天同意过一次就不再弹。",
+        "首屏瘦身：更新说明、Bug 反馈、彩蛋三个模块改成空闲期加载，桌面端少加载五十多 KB；手机侧样式表加了媒体条件，桌面浏览器不再为它阻塞渲染。",
+        "低配自动降档：4 核 / 4G 内存以下的机器自动把毛玻璃模糊和常驻动画降一档；手动选过玻璃档位或动画开关的，照你的设置来。",
+        "识谱上传：可以逐张上移调整顺序、标「第 N 页」；HEIC 在你点上传的那一刻就拦下来，直接告诉你转成 JPG 再来。",
+        "多端同步：切回标签页会静默刷新，主题 / 玻璃 / 动画的改动跨标签页即时生效，不用手动刷新。",
+        "节拍器：切后台再回来不会漏拍，恢复前台时读数按音频时钟重新对齐。",
+        "用户管理：行内显示在线状态和所在页面，管理员可以一键进到某个账号里看，普通账号在设置页完全看不到这块入口。",
+        "巡查提示收成导航右侧一个小胶囊，不再单独占一行，鼠标悬停也不再抖。",
+        "灵动岛的悬停提示换成自绘气泡，+ / − 图标重新做了居中。"
+      ]
+    },
+    {
+      version: "1.1.1",
+      date: "2026-12-03",
+      major: true,
+      title: "极光重做，暗色主题补全；删除动画放慢",
+      summary: "极光这套换成真正的极光帘幕，极客绿下的白边、白卡片一并压掉，历史记录的删除动画调到和灵动岛同速。",
+      items: [
+        "极光重做：冰青天幕 + 绿、青、紫三色竖向光帘从天上垂下来，配星点和冷绿卡片光边，不再和流光溢彩撞脸。",
+        "极客绿补全：首页“紧跟谱面练习 / 拍照识别”等入口卡改成暗底绿边，标题不再白字糊在白底上。",
+        "暗色浮层收尾：运势球、运势卡、更新说明、删除确认框在极客绿下统一走暗玻璃，收起成圆球也没有白圈了。",
+        "删除历史记录的动画放慢：整行收缩 640ms，和灵动岛收起同速，亮一下、消散、下面补位都看得清。",
+        "解锁隐藏主题会弹一张主题色的解锁卡：全屏压暗 + 光芒 + 卡面弹出，关掉动画也照样提示。",
+        "账号页也吃玻璃档位和动画开关：无玻璃、关动画不再只对首页生效。"
+      ]
+    },
     {
       version: "1.0.1",
       date: "2026-11-29",
@@ -41,9 +76,37 @@
   const seen = () => {
     try { return localStorage.getItem(KEY) || ""; } catch (e) { return ""; }
   };
-  const markSeen = (v) => {
-    try { localStorage.setItem(KEY, v); } catch (e) { /* 忽略 */ }
+
+  // 看过的版本集合：先读新列表，再补上旧版写过的那一条，老用户不会被重复弹
+  const readSeen = () => {
+    let list = [];
+    try {
+      const raw = localStorage.getItem(LIST_KEY);
+      if (raw) list = JSON.parse(raw);
+    } catch (e) { list = []; }
+    if (!Array.isArray(list)) list = [];
+    const old = seen();
+    if (old && list.indexOf(old) === -1) list.push(old);
+    return new Set(list);
   };
+
+  const markSeen = (v) => {
+    if (!v) return;
+    const set = readSeen();
+    set.add(v);
+    try {
+      localStorage.setItem(LIST_KEY, JSON.stringify(Array.from(set)));
+      localStorage.setItem(KEY, v);
+    } catch (e) { /* 忽略 */ }
+  };
+
+  // 本地日期 YYYY-MM-DD（留着给以后按日期发公告用）
+  const todayStr = () => {
+    const d = new Date();
+    const p = (n) => (n < 10 ? "0" + n : "" + n);
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+  };
+  void todayStr;
 
   function escapeHtml(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({
@@ -85,10 +148,13 @@
       "</div>";
   }
 
-  function open(rel) {
-    const startIdx = Math.max(0, RELEASES.indexOf(rel || RELEASES[0]));
+  function open(rel, opts) {
+    const startRel = rel || RELEASES[0];
+    const startIdx = Math.max(0, RELEASES.indexOf(startRel));
     if (!RELEASES.length) return;
     if (document.querySelector(".mc-rel-mask")) return;
+    // 手动点「查看更新」只是回看，不算看过，免得把还没到公告日的版本提前消掉
+    const keepUnseen = !!(opts && opts.noMark);
 
     let idx = startIdx;
 
@@ -119,7 +185,7 @@
     const close = () => {
       if (closed) return;
       closed = true;
-      markSeen(RELEASES[0].version);   // 无论翻到哪一版，都算看过最新那版
+      if (!keepUnseen) markSeen(startRel.version);   // 记的是这次弹出来的那一版
       mask.classList.remove("on");
       document.documentElement.classList.remove("mc-rel-lock");
       window.scrollTo(0, scrollY);
@@ -150,20 +216,28 @@
   window.MCRelease = { open: open, releases: RELEASES, latest: RELEASES[0] };
 
   function boot() {
-    // 设置页的「查看更新」：从最新那版开始，可以一版一版往回翻
+    // 设置页的「查看更新」：从最新那版开始，可以一版一版往回翻（回看不影响弹窗状态）
     const replay = document.getElementById("btn-release");
-    if (replay) replay.addEventListener("click", () => open(RELEASES[0]));
+    if (replay) replay.addEventListener("click", () => open(RELEASES[0], { noMark: true }));
 
     // 弹窗只在真站点里弹；地址带 mc-rel-f=1 时允许在 iframe 里弹（测试用）
     const allowInFrame = /(^|[?&])mc-rel-f=1/.test(location.search);
     if (window.MC_PREVIEW && !allowInFrame) return;
     if (window.top !== window.self && !allowInFrame) return;
+    if (!RELEASES.length) return;
 
-    // 只有「最新那一条是大版本」并且没看过时才弹；小更新只在弹窗/设置页里看
-    const newest = RELEASES[0];
-    if (!newest || !newest.major) return;
-    if (seen() === newest.version) return;
-    open(newest);
+    // 没登录不弹：登录后在 account 页会跳到识别页，那时读到 token 才弹
+    let authed = false;
+    try { authed = !!localStorage.getItem("mc.auth"); } catch (e) { authed = false; }
+    if (!authed) return;
+
+    const seenSet = readSeen();
+
+    // 只有大版本弹：找数组里最新的一条 major，没看过就弹它；小更新永远不弹
+    const newestMajor = RELEASES.find((r) => r.major);
+    if (!newestMajor) return;
+    if (seenSet.has(newestMajor.version)) return;
+    open(newestMajor);
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);

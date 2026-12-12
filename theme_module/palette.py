@@ -116,7 +116,88 @@ THEMES = {
         "success": "#5C9873",
         "warning": "#C58C3E",
         "danger": "#B94F4A",
-    },    # 最高级隐藏主题：底色仍是浅色可读的，真正的“流光”效果在 assets/aura.css 里做
+    },
+    # 兑换码主题：极光。冰青天幕 + 绿／青／紫光帘，主色走极光绿
+    "极光": {
+        "bg": "#EDF7F4",
+        "surface": "#FFFFFF",
+        "surface_alt": "#F0FAF7",
+        "text": "#15332B",
+        "text_muted": "#5E7F77",
+        "accent": "#10B981",
+        "accent_hover": "#0E9C6D",
+        "accent_soft": "#DDF6EC",
+        "on_accent": "#FFFFFF",
+        "border": "#CBEBDF",
+        "success": "#0EA371",
+        "warning": "#C9952F",
+        "danger": "#C4564F",
+    },
+    # 彩蛋主题：鎏金（每日运势抽到 100 才解锁）
+    "鎏金": {
+        "bg": "#FFFAF0",
+        "surface": "#FFFFFF",
+        "surface_alt": "#FBF1DA",
+        "text": "#33260F",
+        "text_muted": "#8B7446",
+        "accent": "#C08A10",
+        "accent_hover": "#A8770A",
+        "accent_soft": "#F9EDC8",
+        "on_accent": "#FFFFFF",
+        "border": "#EFDFB5",
+        "success": "#6E9A3C",
+        "warning": "#C08A10",
+        "danger": "#C2634B",
+    },
+    # 彩蛋主题：愚人节限定（真抓到逃跑的按钮才解锁）
+    "愚人节限定": {
+        "bg": "#FFF7FB",
+        "surface": "#FFFFFF",
+        "surface_alt": "#FFEDF5",
+        "text": "#33202B",
+        "text_muted": "#8C6B7A",
+        "accent": "#FF4D8D",
+        "accent_hover": "#EB3A7B",
+        "accent_soft": "#FFE2EE",
+        "on_accent": "#FFFFFF",
+        "border": "#F8D2E0",
+        "success": "#2FBF8F",
+        "warning": "#E2A63C",
+        "danger": "#E0455F",
+    },
+    # 彩蛋主题：极客绿（控制台暗号解锁）。正经黑客帝国：近黑底 + 荧光绿
+    "极客绿": {
+        "bg": "#040806",
+        "surface": "#08120C",
+        "surface_alt": "#0B1810",
+        "text": "#C6FFD8",
+        "text_muted": "#6FAF85",
+        "accent": "#00FF66",
+        "accent_hover": "#00E25A",
+        "accent_soft": "#0C2A19",
+        "on_accent": "#03150A",
+        "border": "#12331F",
+        "success": "#00FF66",
+        "warning": "#D7F24A",
+        "danger": "#FF5B5B",
+    },
+    # 彩蛋主题：癫狂升降号（设置页角落连点 5 次）
+    "癫狂升降号": {
+        "bg": "#FFF5FA",
+        "surface": "#FFFFFF",
+        "surface_alt": "#FFE9F4",
+        "text": "#331525",
+        "text_muted": "#8F6379",
+        "accent": "#E11D74",
+        "accent_hover": "#C81468",
+        "accent_soft": "#FFDFEE",
+        "on_accent": "#FFFFFF",
+        "border": "#F7CEE2",
+        "success": "#3FAE6A",
+        "warning": "#E0A54B",
+        "danger": "#D9534F",
+    },
+    # 最高级隐藏主题：底色仍是浅色可读的，真正的“流光”效果在 assets/aura.css 里做
     "流光": {
         "bg": "#F7F6FF",
         "surface": "#FFFFFF",
@@ -133,6 +214,34 @@ THEMES = {
         "danger": "#D2537A",
     },
 }
+
+
+# 每套主题的「来路」：谁是白送的、谁是兑换码换的、谁靠彩蛋、谁是最高权限。
+# 服务器按这个表决定谁看得见哪一套，界面也按这个表写锁标。
+#   default  → 人人可用
+#   redeem   → 一个爱发电兑换码只换这一套
+#   egg      → 隐藏彩蛋主题，条件到了才解锁（条件表在 theme_module/eggs.py）
+#   aura     → 最高级，报 Bug 换专属码 / 管理员
+THEME_META = {
+    "默认": {"kind": "default"},
+    "极光": {"kind": "redeem", "label": "极光"},
+    # 四套彩蛋主题
+    "鎏金": {"kind": "egg", "label": "鎏金"},
+    "愚人节限定": {"kind": "egg", "label": "愚人节限定"},
+    "极客绿": {"kind": "egg", "label": "极客绿"},
+    "癫狂升降号": {"kind": "egg", "label": "癫狂升降号"},
+    # 老的五套先收起来，等以后有想好条件再放出来（palette 留着不删，兼容旧账号数据）
+    "青竹": {"kind": "retired"},
+    "琥珀": {"kind": "retired"},
+    "暮紫": {"kind": "retired"},
+    "霁蓝": {"kind": "retired"},
+    "赤陶": {"kind": "retired"},
+    "流光": {"kind": "aura", "label": "流光溢彩"},
+}
+
+
+def kind_of(name):
+    return (THEME_META.get(name) or {}).get("kind", "egg")
 
 
 def _current_name():

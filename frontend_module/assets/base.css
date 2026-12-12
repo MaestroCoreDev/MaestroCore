@@ -13,6 +13,8 @@ html, body { height: 100%; }
 /* 全站字体：回到原来的雅黑一套；Windows 上是微软雅黑，Mac 上苹方，其他系统走无衬线。 */
 :root {
   --mc-font: "Microsoft YaHei", "PingFang SC", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* 数字/路径这类等宽内容：Windows 走 Consolas，苹果上落到 SF Mono，别让 iOS 掉进奇形怪状的默认等宽字体 */
+  --mc-mono: Consolas, "Cascadia Mono", ui-monospace, "SF Mono", Menlo, "Roboto Mono", monospace;
 }
 
 body {
@@ -111,6 +113,12 @@ a:hover { color: var(--mc-accent-hover); }
 }
 
 .card + .card { margin-top: 16px; }
+/* 结果页里「重点/难点」是一层 grid-2 包着的，.card + .card 匹配不到它后面的「分块练」，
+   两个卡片的阴影叠在一起就看着像压住了。这里把间距补回来，并让后一张卡压住前一张的阴影。 */
+.grid-2 + .card,
+.grid-2 + .grid-2,
+.row + .card { margin-top: 16px; }
+#result > .card { position: relative; }
 
 .card-head {
   display: flex;
@@ -208,8 +216,21 @@ label.field span { display: block; font-size: 12px; color: var(--mc-text-muted);
   border-radius: var(--mc-radius-sm);
   font-size: 12px;
 }
-.file-item b { font-weight: 600; }
-.file-item .path { color: var(--mc-text-muted); font-family: Consolas, monospace; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-item b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 上传列表的“第 N 页”：页序就是识别顺序，手机上多选很容易选乱，
+   标清楚比事后返工强。颜色一律用主题变量，切任何主题都不会出现白块。 */
+.file-item .file-no {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
+  font-weight: 600;
+  background: var(--mc-accent-soft);
+  color: var(--mc-accent);
+}
+.file-item .path { color: var(--mc-text-muted); font-family: var(--mc-mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------------- 结果展示 ---------------- */
 .kv { display: grid; grid-template-columns: 96px 1fr; gap: 8px 14px; font-size: 13px; }
@@ -252,7 +273,7 @@ label.field span { display: block; font-size: 12px; color: var(--mc-text-muted);
 .measure-line:last-child { border-bottom: none; }
 .measure-line:hover::before { background: var(--mc-accent-soft); }
 .measure-line:hover { border-bottom-color: transparent; }
-.measure-line .m { font-family: Consolas, monospace; color: var(--mc-accent); min-width: 72px; }
+.measure-line .m { font-family: var(--mc-mono); color: var(--mc-accent); min-width: 72px; }
 
 .empty {
   text-align: center;
@@ -432,6 +453,7 @@ footer.foot {
   .row { flex-direction: column; align-items: stretch; gap: 12px; }
   .row > * { flex: 1 1 auto; width: 100%; min-width: 0; }
   .grid-2 { grid-template-columns: 1fr; gap: 12px; }
+  .grid-2 + .card, .row + .card { margin-top: 12px; }
   .shots { grid-template-columns: 1fr; gap: 10px; }
 
   /* 控件自适应：输入框占满、按钮通栏 */
@@ -491,7 +513,6 @@ footer.foot {
   box-shadow: 0 0 12px color-mix(in srgb, var(--mc-accent) 7%, transparent);
   animation: mc-rainbow 2.4s linear infinite;
   transition: width .8s cubic-bezier(.3, .8, .3, 1);
-  will-change: width, background-position;
 }
 @keyframes mc-rainbow {
   from { background-position: 0 0; }
@@ -503,8 +524,9 @@ footer.foot {
   color: var(--mc-text-muted);
   font-variant-numeric: tabular-nums;
 }
+/* 系统里关了动效就别让彩虹条一直闪（以前这里写的是同一句复读，等于没关） */
 @media (prefers-reduced-motion: reduce) {
-  .rainbow-bar { animation: mc-rainbow 2.4s linear infinite; }
+  .rainbow-bar { animation: none; }
 }
 
 /* ================= 整页玻璃：跟着灵动岛那三档走 ================= */
@@ -581,6 +603,7 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 10px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.2); transition: left .2s; }
 .sw.on { background: var(--mc-accent); }
 .sw.on::after { left: 20px; }
+.theme-list { display: flex; flex-direction: column; gap: 8px; }
 .theme-item { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--mc-border); border-radius: 10px; cursor: pointer; font-size: 13px; }
 .theme-item.on { border-color: var(--mc-accent); background: var(--mc-accent-soft); }
 .swatch { width: 16px; height: 16px; border-radius: 8px; }
@@ -900,7 +923,8 @@ button, .btn, .nav-links a, .theme-item, .sw, .chip, .badge,
     transform .18s var(--mc-spring),
     box-shadow .2s var(--mc-ease),
     filter .2s var(--mc-ease);
-  will-change: transform;
+  /* 这里原来常驻挂着 will-change: transform，等于让十几个类一直占着独立合成层，
+     低端机显存和掉帧有一部分就是这么来的。改成不给常驻提示，交互时浏览器自己会提层。 */
 }
 
 /* 普通按钮：像 PCL 那样轻轻鼓起来 */
@@ -1010,6 +1034,7 @@ button, .btn, .chip, .badge, .theme-item, .seg button { border-radius: 999px; }
 
 }
 .theme-item.on .sw { box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--mc-accent); }
+.theme-item.on .swatch { box-shadow: 0 0 0 2px var(--mc-surface), 0 0 0 3px var(--mc-accent); }
 .theme-item.on .tick { color: var(--mc-accent); }
 
 /* BPM 数字不再可点，光标别骗人 */
@@ -1252,7 +1277,7 @@ h1 { font-size: 27px; letter-spacing: .2px; margin-bottom: 8px; }
   border-bottom: 1px solid var(--mc-border);
 }
 .pen-head b { font-size: 13px; font-weight: 600; letter-spacing: .2px; }
-.pen-head span { font-size: 11.5px; color: var(--mc-text-muted); font-family: Consolas, monospace; }
+.pen-head span { font-size: 11.5px; color: var(--mc-text-muted); font-family: var(--mc-mono); }
 
 .pen-field {
   display: grid;
@@ -1533,13 +1558,15 @@ html[data-glass="none"] #mc-user-chip {
 .sw-row {
   display:flex; align-items:center; gap:10px; padding:8px 10px;
   border:1px solid var(--mc-border, #e6e7ec); border-radius:12px;
-  background:rgba(255,255,255,.55);
+  /* 底色跟着主题走：浅色主题是白玻璃，极客绿这类暗主题是暗绿玻璃，
+     写死 rgba(255,255,255,…) 会在暗主题里变成一块刺眼的白板 */
+  background:color-mix(in srgb, var(--mc-surface, #fff) 74%, transparent);
   cursor:pointer;                          /* 整行可点：不用再找“切换”按钮 */
   transition:background .15s ease, border-color .15s ease, transform .12s ease;
 }
 .sw-row:not(.cur):hover {
   border-color: color-mix(in srgb, var(--mc-accent) 45%, var(--mc-border, #e6e7ec));
-  background: color-mix(in srgb, var(--mc-accent) 7%, rgba(255,255,255,.75));
+  background: color-mix(in srgb, var(--mc-accent) 12%, var(--mc-surface, #fff));
 }
 .sw-row:not(.cur):active { transform:scale(.995); }
 .sw-row:focus-visible { outline:2px solid color-mix(in srgb, var(--mc-accent) 55%, transparent); outline-offset:2px; }
@@ -1563,3 +1590,214 @@ html[data-glass="none"] #mc-user-chip {
 }
 .sw-del:hover { color:#d14343; }
 
+
+
+
+/* ==========================================================================
+   管理员“以某人身份查看”的小胶囊（由 app.js 塞进导航右侧）
+   只是个导航里的 chip：不另起一行、不挤正文、不压导航
+   ========================================================================== */
+.mc-imp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  /* 设置页导航里没有 .nav-right，胶囊会被塞到链接后面贴着“账号”，
+     看着像夹在中间。auto 一律把它推到最右边，两边页面就一致了。 */
+  margin-left: auto;
+  max-width: 46vw;
+  border: 1px solid color-mix(in srgb, #d9a520 55%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, #f2c94c 26%, transparent);
+  color: color-mix(in srgb, #7a5a05 88%, var(--mc-text, #23252b));
+  font-size: 11.5px;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  transition: background .16s ease;
+}
+.mc-imp-chip:hover { background: color-mix(in srgb, #f2c94c 40%, transparent); }
+/* 全局那条 button:hover:not(:disabled) 会抬高 + 放大所有按钮，胶囊跟着
+   translateY(-2px) scale(1.015) 一起动；导航又是 overflow:hidden 的玻璃条，
+   被裁一刀再接一刀，看着就是“鼠标一放上去就抖”。这里把它按死不动。 */
+.mc-imp-chip,
+.mc-imp-chip:hover,
+.mc-imp-chip:active,
+.mc-imp-chip:focus-visible {
+  transform: none !important;
+  box-shadow: none !important;
+  transition: background .16s ease, border-color .16s ease;
+}
+.mc-imp-chip .k { flex: none; font-size: 11px; }
+.mc-imp-chip .who {
+  min-width: 0;
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mc-imp-chip .back { flex: none; font-weight: 700; }
+/* 手机：导航本来就挤，只留“钥匙 + 返回”，账号名砍掉 */
+@media (max-width: 560px) {
+  .mc-imp-chip { height: 22px; padding: 0 7px; font-size: 11px; max-width: none; }
+  .mc-imp-chip .who { display: none; }
+  .mc-imp-chip .back::before { content: "返回"; }
+  .mc-imp-chip .back { font-size: 0; }
+  .mc-imp-chip .back::before { font-size: 11px; }
+}
+
+
+/* ==========================================================================
+   低配机器（4 核 / 4G 内存以下，由 app.js 自动判断并给 html 加 .mc-lowperf）
+   只砍“贵但不影响功能”的东西：毛玻璃的模糊半径、常驻的呼吸/入场动画。
+   用户手动选过玻璃或动画的，app.js 不会加这个开关，观感完全按他的设置来。
+   ========================================================================== */
+html.mc-lowperf .island.glass-liquid,
+html.mc-lowperf .island.glass-frosted {
+  backdrop-filter: blur(9px) saturate(125%);
+  -webkit-backdrop-filter: blur(9px) saturate(125%);
+}
+html.mc-lowperf .island.glass-liquid,
+html.mc-lowperf .island.glass-liquid::before,
+html.mc-lowperf .island.glass-liquid::after { animation: none !important; }
+html.mc-lowperf .island.anim-on.running { animation: none !important; }
+html.mc-lowperf .card,
+html.mc-lowperf .item,
+html.mc-lowperf .plan-line,
+html.mc-lowperf .file-item { animation: none !important; }
+
+/* ==========================================================================
+   页脚备案号：管局要求挂在页脚、可点进工信部备案系统
+   单独一行、小一号、别抢正文的注意力
+   ========================================================================== */
+.foot .beian {
+  display: block;
+  margin-top: 7px;
+  color: inherit;
+  opacity: .82;
+  text-decoration: none;
+  letter-spacing: .02em;
+}
+.foot .beian:hover {
+  opacity: 1;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+
+/* ==========================================================================
+   交互动效收口（2026-12-12）
+   1) 触屏没有 hover：点完不能一直“悬”在那，只留 :active 的按压感
+   2) 危险按钮（注销、删除）按下不许被主题色染成一片，得红着
+   3) 标签页切走时把装饰动画停掉，切回来继续，后台别空转吃电
+   ========================================================================== */
+
+/* --- 1) 触屏：把悬停位移清掉，但不影响 :active --- */
+@media (hover: none), (pointer: coarse) {
+  button:not(:active):hover,
+  .btn:not(:active):hover,
+  .btn-primary:not(:active):hover,
+  .btn-ghost:not(:active):hover,
+  .nav-links a:not(:active):hover,
+  .theme-item:not(:active):hover,
+  .item:not(:active):hover,
+  .plan-line:not(:active):hover,
+  .file-item:not(:active):hover,
+  .chip:not(:active):hover,
+  .badge:not(:active):hover,
+  .sw:not(:active):hover,
+  .drop:not(:active):hover,
+  .card:not(:active):hover,
+  .seg-tab:not(:active):hover,
+  .sw-row:not(.cur):not(:active):hover,
+  #mc-user-chip:not(:active):hover {
+    transform: none;
+  }
+
+  /* 新控件也要有按压手感（原来只覆盖到老一批） */
+  .seg-tab:active,
+  .sw-row:not(.cur):active,
+  .rel-replay:active,
+  #btn-release:active,
+  #btn-del:active,
+  .btn-danger:active,
+  .um-row:active,
+  .um-btn:active {
+    transform: scale(.97);
+  }
+
+  /* 危险按钮：按下保持红色，别被主题强调色盖掉 */
+  .btn-danger:active,
+  #btn-del-go:active,
+  .um-btn.danger:active {
+    background-color: color-mix(in srgb, var(--mc-danger, #d14343) 22%, transparent);
+  }
+}
+
+/* --- 2) 桌面：新加的这几个控件补上克制的悬停过渡 --- */
+@media (hover: hover) and (pointer: fine) {
+  .seg-tab:hover,
+  .rel-replay:hover,
+  .sw-row:not(.cur):hover {
+    transition: transform .18s var(--mc-spring), background-color .16s var(--mc-ease),
+                color .16s var(--mc-ease), border-color .16s var(--mc-ease);
+  }
+  .seg-tab:hover:not(.on) { transform: translateY(-1px); }
+  .rel-replay:hover { transform: translateY(-1px) scale(1.02); }
+  .file-item:hover { transform: translateY(-1px); }
+}
+
+/* --- 3) 页面在后台时不跑动画（浏览器会把 animation-play-state 一起冻住） --- */
+html.mc-hidden *,
+html.mc-hidden *::before,
+html.mc-hidden *::after {
+  animation-play-state: paused !important;
+}
+html.mc-hidden .rainbow-bar { animation-play-state: paused !important; }
+
+/* 更新日志那个按钮：样式提前到 base，避免 release.css 迟到 1 秒导致按钮跳一下 */
+.rel-replay { margin-left: auto; font-size: 12px; }
+
+/* --- 已选照片的大图预览 ---
+   手机上拍了七八页，最怕其中一张糊了/歪了。点“第 N 页”就地放大确认，
+   不用退出去看相册再回来选，也不会因为重新选图把页序搞乱。 */
+.file-no { cursor: zoom-in; }
+.file-no:active { transform: scale(.96); }
+
+.fp-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 420;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(12, 14, 20, .82);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .18s var(--mc-ease, ease), visibility .18s;
+}
+.fp-mask.on { opacity: 1; visibility: visible; }
+.fp-mask img {
+  max-width: 100%;
+  max-height: 82vh;
+  max-height: 82dvh;
+  border-radius: 12px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .45);
+  background: #fff;
+}
+.fp-tip {
+  margin-top: 12px;
+  font-size: 12px;
+  color: rgba(255, 255, 255, .68);
+  letter-spacing: .02em;
+}
+
+/* 键盘 Tab 走一遍时看得见焦点在哪。:focus-visible 只在键盘/读屏操作时触发，
+   鼠标点按钮不会莫名多出一圈框，观感一点不变。 */
+:where(a, button, [role="button"], summary, [tabindex]):focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--mc-accent) 62%, transparent);
+  outline-offset: 2px;
+}

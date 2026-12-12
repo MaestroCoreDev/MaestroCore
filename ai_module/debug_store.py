@@ -127,18 +127,30 @@ def end_session():
 
 
 def prune(keep=_MAX_KEEP):
-    """只保留最近 keep 个会话文件夹，其余删掉。"""
+    """只保留最近 keep 个会话文件夹，其余删掉。
+
+    按修改时间排，不按名字排：以前按名字倒序，`prof_*` 这种浏览器调试目录
+    永远排在 2026... 前面，结果 40 多个文件夹一个都清不掉。
+    """
     try:
         if not DEBUG_DIR.exists():
             return
-        folders = sorted(
-            [p for p in DEBUG_DIR.iterdir() if p.is_dir()],
-            key=lambda p: p.name, reverse=True,
-        )
+        folders = [
+            p for p in DEBUG_DIR.iterdir()
+            if p.is_dir() and _looks_like_session(p.name)
+        ]
+        folders.sort(key=lambda p: p.stat().st_mtime, reverse=True)
         for old in folders[keep:]:
             shutil.rmtree(old, ignore_errors=True)
     except Exception:  # noqa: BLE001
         pass
+
+
+def _looks_like_session(name):
+    """只清调试会话/浏览器临时 profile，用户自己放的素材目录（如“旧素材”）不动。"""
+    if name.startswith(("prof_", "edge", "run_", "_run_")):
+        return True
+    return len(name) >= 15 and name[:8].isdigit() and name[8] == "_"
 
 
 if __name__ == "__main__":

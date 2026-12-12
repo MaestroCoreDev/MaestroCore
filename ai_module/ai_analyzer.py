@@ -430,18 +430,23 @@ def analyze_music_with_ai(xml_path=None, model_name="doubao", save=True,
         except Exception as exc:
             print(f"    [页眉文字] 识别跳过：{exc}")
 
+    ai_error = None
     try:
         from progress import Ticker
         with Ticker("正在思考", "已思考"):
             result, _raw = ask_with_provider(provider, summary, instrument=instrument,
                                              score_text=score_text, role=role)
     except RuntimeError as exc:
-        print(f"[中断] {exc}")
-        if debug_owner and debug_store:
-            debug_store.end_session()
-        return None
+        # 识别已经成功、只是讲解没连上：以前这里直接 return None，
+        # 结果整首谱子白认一遍，历史里什么都不留。现在退化成“只有谱面数据”的记录。
+        ai_error = str(exc)
+        print(f"[提醒] AI 讲解没连上，先保留识别结果：{exc}")
+        result = {}
 
     result = _normalize(result, summary)
+    if ai_error:
+        result["ai_error"] = ai_error
+        result["overview"] = result.get("overview") or "这次 AI 讲解没连上，谱面识别与节拍器分段已保存。"
 
     # 谱面速度是真值：小节分段和 BPM 一律按它来，AI 的 BPM 只当参考
     if summary.get("tempo_source") in ("image", "manual"):
@@ -475,6 +480,7 @@ def analyze_music_with_ai(xml_path=None, model_name="doubao", save=True,
         "score_text": [t["text"] for t in (score_text or [])],
         "summary": summary,
         "ai": result,
+        "ai_error": ai_error or "",
     }
 
     print("\n[AI 讲解]")

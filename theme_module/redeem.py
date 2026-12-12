@@ -29,6 +29,8 @@ MODULE_DIR = pathlib.Path(__file__).resolve().parent
 APP_ROOT = MODULE_DIR.parent
 SALT_FILE = MODULE_DIR / "_salt.txt"
 STATE_FILE = MODULE_DIR / "theme_config.json"
+# 发出去的兑换码（管理员在设置页生成）：记谁发的、谁用了，一码只能用一次
+ISSUED_FILE = MODULE_DIR / "codes.json"
 
 ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"   # Crockford Base32，无 I L O U
 BODY_LEN = 8
@@ -92,11 +94,105 @@ def verify(code):
     body, check = raw[:BODY_LEN], raw[BODY_LEN:]
     if any(ch not in ALPHABET for ch in raw):
         return False, "兑换码里有不认识的字符，检查一下是不是抄错了"
+    # 管理员发过的码：存在清单里就算有效（不再依赖本机 salt）
+    if find_issued(raw):
+        return True, "兑换码有效"
     try:
         salt = _salt()
     except RuntimeError:
         return False, "本地缺少生成密钥，无法校验"
     return (_checksum(body, salt) == check), "兑换码有效" if _checksum(body, salt) == check else "兑换码无效"
+
+
+# ---------------------------------------------------------------- 发码清单（一次性）
+def _load_issued():
+    if not ISSUED_FILE.exists():
+        return []
+    try:
+        raw = json.loads(ISSUED_FILE.read_text(encoding="utf-8"))
+        return raw if isinstance(raw, list) else []
+    except (OSError, json.JSONDecodeError):
+        return []
+
+
+def _save_issued(items):
+    ISSUED_FILE.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _raw_of(code):
+    return normalize(code)
+
+
+def issue(count=5, note=""):
+    """生成一批一次性兑换码并记进清单。
+
+    每批带一个 batch 编号，前端可以只复制「这一批」，
+    不同的档位各发各的批次，就不会把同一串码贴进两个金额里。
+    返回 {"batch": 批次号, "codes": 本次码列表}。
+    """
+    import datetime
+    salt = _salt()
+    items = _load_issued()
+    existing = {x.get("code") for x in items}
+    batch = datetime.datetime.now().strftime("%y%m%d-%H%M%S") + "-" + \
+        "".join(secrets.choice(ALPHABET) for _ in range(3))
+    made = []
+    for _ in range(max(1, min(int(count or 1), 200))):
+        body = "".join(secrets.choice(ALPHABET) for _ in range(BODY_LEN))
+        code = _format(body, _checksum(body, salt))
+        if code in existing:
+            continue
+        existing.add(code)
+        items.append({
+            "code": code,
+            "raw": normalize(code),
+            "note": (note or "").strip(),
+            "batch": batch,
+            "created": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+            "used_by": "",
+            "used_at": "",
+        })
+        made.append(code)
+    _save_issued(items)
+    return {"batch": batch, "codes": made}
+
+
+def find_issued(code):
+    raw = _raw_of(code)
+    for x in _load_issued():
+        if x.get("code") == code or x.get("raw") == raw:
+            return x
+    return None
+
+
+def consume(code, user_id):
+    """把码标成已用。返回 (成功?, 提示)。"""
+    import datetime
+    raw = _raw_of(code)
+    items = _load_issued()
+    for x in items:
+        if x.get("code") == code or x.get("raw") == raw:
+            if x.get("used_by"):
+                return False, "这个兑换码已经被用过了"
+            x["used_by"] = user_id or ""
+            x["used_at"] = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+            _save_issued(items)
+            return True, "兑换码有效"
+    return True, ""          # 不在清单里的老码：校验通过就放行
+
+
+def issued_list():
+    return [
+        {
+            "code": x.get("code", ""),
+            "note": x.get("note", ""),
+            "batch": x.get("batch", ""),
+            "created": x.get("created", ""),
+            "used": bool(x.get("used_by")),
+            "used_at": x.get("used_at", ""),
+        }
+        for x in _load_issued()
+    ]
 
 
 # ---------------------------------------------------------------- 解锁状态

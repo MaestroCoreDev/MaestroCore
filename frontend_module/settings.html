@@ -2,13 +2,16 @@
 <html lang="zh-CN" data-glass="liquid" data-anim="on">
 <head>
 <meta charset="utf-8">
+<script src="assets/config.js?v=1215"></script>
+<script>/* 没登录就地拦下：页面还没画出来就跳账号页，不会先闪一下再被弹回 */ (function(){try{if(window.MC_PREVIEW)return;if(location.protocol==="file:")return;if(/account\.html$/i.test(location.pathname))return;if(localStorage.getItem("mc.auth"))return;var n=(location.pathname.split("/").pop()||"index.html")+location.search;try{localStorage.setItem("mc.next",n);}catch(e){}location.replace("account.html");}catch(e){}})();</script>
+<script>(function(){try{var d=document.documentElement,g=localStorage.getItem("mc.glass");if(g==="none"||g==="frosted"||g==="liquid")d.setAttribute("data-glass",g);if(localStorage.getItem("mc.anim")==="off")d.setAttribute("data-anim","off");var th=localStorage.getItem("mc.theme");if(th){if(th==="默认")d.removeAttribute("data-theme");else d.setAttribute("data-theme",th);}}catch(e){}})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>MaestroCore · 设置</title>
 <link rel="stylesheet" href="/theme.css">
-<link rel="stylesheet" href="assets/base.css">
-<link rel="stylesheet" href="assets/island.css">
-<link rel="stylesheet" href="assets/aura.css">
-<link rel="stylesheet" href="assets/release.css">
+<link rel="stylesheet" href="assets/base.css?v=1250">
+<link rel="stylesheet" href="assets/island.css?v=1245">
+<link rel="stylesheet" href="assets/aura.css?v=1242">
+  <link rel="stylesheet" href="assets/aurora.css?v=1203">
 <link rel="stylesheet" href="assets/sponsors.css">
 <style>
   .setting-row { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--mc-border); }
@@ -22,9 +25,6 @@
   .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 10px; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.2); transition: left .2s; }
   .sw.on { background: var(--mc-accent); }
   .sw.on::after { left: 20px; }
-  .theme-item { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--mc-border); border-radius: 10px; cursor: pointer; font-size: 13px; }
-  .theme-item.on { border-color: var(--mc-accent); background: var(--mc-accent-soft); }
-  .swatch { width: 16px; height: 16px; border-radius: 8px; }
 </style>
 <link rel="icon" href="assets/img/favicon.ico">
 <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
@@ -35,7 +35,9 @@
 <meta property="og:image:height" content="640">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://MaestroCore.cn/assets/img/cover.png">
-<link rel="stylesheet" href="assets/mobile.css">
+<link rel="stylesheet" href="assets/eggs.css?v=1222">
+<link rel="stylesheet" href="assets/mobile.css?v=1244" media="(max-width: 768px)">
+  <link rel="stylesheet" href="assets/usermgmt.css?v=4">
 </head>
 <body data-page="settings">
 
@@ -115,11 +117,40 @@
   <div class="card" id="theme-card">
     <div class="card-head"><h2>主题与兑换码</h2><span class="hint" id="theme-card-hint">只换配色，功能不锁</span></div>
     <div class="row" id="redeem-row">
-      <input type="text" id="code" placeholder="兑换码，形如 ABCD-EFGH-23" style="flex:1">
+      <input type="text" id="code" placeholder="兑换码，形如 ABCD-EFGH-23" style="flex:1" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false">
       <button class="btn-primary fixed" id="redeem" style="flex:0 0 auto">兑换</button>
     </div>
     <div class="theme-list" id="theme-list" style="margin-top:14px"></div>
     <p id="redeem-msg" style="margin:12px 0 0;font-size:12.5px;color:var(--mc-text-muted)"></p>
+    <div class="redeem-admin" id="redeem-admin" hidden>
+      <div class="row" style="margin-top:14px">
+        <label style="font-size:12.5px;color:var(--mc-text-muted)">管理员发码</label>
+        <input type="text" id="redeem-note" placeholder="备注（比如：7.8 元档）" style="flex:1">
+        <button class="btn-ghost" id="redeem-issue" type="button">生成 100 个</button>
+        <button class="btn-ghost" id="redeem-copy" type="button">复制最近一批</button>
+      </div>
+      <p id="redeem-admin-msg" style="margin:8px 0 0;font-size:12.5px;color:var(--mc-text-muted)"></p>
+      <p style="margin:6px 0 0;font-size:12px;color:var(--mc-text-muted)">每个金额单独生成一批、只贴这一批，别把同一批同时贴进两个档位，否则两边会撞到同一串码。</p>
+      <div id="redeem-codes" class="redeem-codes"></div>
+    </div>
+  </div>
+
+  <div class="card" id="bug-card" hidden style="margin-top:16px">
+    <div class="card-head">
+      <h2>Bug 反馈</h2>
+      <span class="hint" id="bug-count">只有管理员能看到</span>
+    </div>
+    <div id="bug-table"></div>
+  </div>
+
+  <!-- 用户管理：只有管理员登录才会显示，点开是液态玻璃弹窗 -->
+  <div class="card" id="user-card" hidden style="margin-top:16px">
+    <div class="card-head">
+      <h2>用户管理</h2>
+      <span class="hint" id="user-count">只有管理员能看到</span>
+    </div>
+    <p class="sub" style="margin:2px 0 10px">所有注册过、登录过的账号都在这里：看他在不在线、在哪个页面，封禁、解封，翻他的历史，或者直接进他的账户看一眼。</p>
+    <button class="btn-ghost" id="user-open" type="button">打开用户管理</button>
   </div>
 
   <div class="card" id="sponsor-card" style="margin-top:16px">
@@ -145,14 +176,30 @@
   </div>
 </div>
 
-<footer class="foot">MaestroCore · 兑换码只解锁主题色，识别、讲解、节拍器全部免费</footer>
+<footer class="foot">MaestroCore · 兑换码只解锁主题色，识别、讲解、节拍器全部免费<a class="beian" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">陕ICP备2026037202号-1</a></footer>
 
-<script src="assets/metronome.js"></script>
-<script src="assets/auth-guard.js"></script>
-<script src="assets/island.js"></script>
-<script src="assets/app.js"></script>
-<script src="assets/direct_ai.js"></script>
-<script src="assets/settings.js"></script>
-<script src="assets/release.js"></script>
+<script src="assets/metronome.js?v=1242"></script>
+<script src="assets/auth-guard.js?v=1242"></script>
+<script src="assets/island.js?v=1248"></script>
+<script src="assets/notice.js?v=1242"></script>
+<script src="assets/app.js?v=1257"></script>
+<script src="assets/direct_ai.js?v=1242"></script>
+<script src="assets/settings.js?v=1216"></script>
+  <script src="assets/usermgmt.js?v=6"></script>
 </body>
 </html>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

@@ -224,22 +224,7 @@ html[data-theme="流光"] .theme-item.on .swatch {
   to   { filter: hue-rotate(360deg); }
 }
 
-/* 系统开了“减少动态效果”，一律静止 */
-@media (prefers-reduced-motion: reduce) {
-  html[data-theme="流光"] body::before,
-  html[data-theme="流光"] body::after,
-  html[data-theme="流光"] .nav::after,
-  html[data-theme="流光"] .island .amb,
-  html[data-theme="流光"] .card,
-  html[data-theme="流光"] .brand,
-  html[data-theme="流光"] .brand span,
-  html[data-theme="流光"] h1,
-  html[data-theme="流光"] .btn-primary,
-  html[data-theme="流光"] .brand::before,
-  html[data-theme="流光"] .theme-item .swatch {
-    animation: none !important;
-  }
-}
+/* 动效只认站内 data-anim，不跟随系统 reduced-motion */
 
 /* ---------- 更新说明弹窗 / 设置页版本记录：流光下也吃彩虹 ---------- */
 html[data-theme="流光"] .mc-rel-card {

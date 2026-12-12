@@ -56,3 +56,15 @@ var/sms.json
 var/mail.json
 *.env
 .env
+
+# 本机双击用的启动脚本：只在我这台电脑上有意义，不进仓库
+启动网页.bat
+打开网页预览.bat
+识别谱面.bat
+deploy.bat
+
+# 明文口令 / 兑换码 / 备案数据码：只在本地留着
+管理员账号密码.txt
+theme_module/codes.json
+deploy/部署与备案记录.md
+deploy/_*

@@ -264,6 +264,11 @@
     if (e.key === "Enter") $("btn-go").click();
   });
 
+  // 用户名按回车直接跳到密码，不用再去点输入框（电脑上很顺手，手机上也不会弹错键盘）
+  $("username").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); try { $("password").focus(); } catch (_) {} }
+  });
+
   $("btn-add").addEventListener("click", () => {
     adding = true;
     $("card-user").style.display = "none";
@@ -295,13 +300,99 @@
     $("card-user").style.display = "none";
     $("card-login").style.display = "";
     $("status").textContent = "未登录";
+    setGuest(true);
     applyMode("login");
     msg("已退出登录", "ok");
     if (window.MC && MC.applyTheme) MC.applyTheme();   // 退出后回默认配色
   });
 
+  /* ---------------- 注销账号：按钮变红 → 再点一次才开输入框 ---------------- */
+  let delArmed = false;
+  let delArmTimer = null;
+  function delMsg(text, kind) {
+    const el = $("del-msg");
+    if (!el) return;
+    el.textContent = text || "";
+    el.className = "acc-msg" + (kind ? " " + kind : "");
+  }
+  function disarmDel() {
+    delArmed = false;
+    clearTimeout(delArmTimer);
+    const b = $("btn-del");
+    if (b) { b.classList.remove("arm"); b.textContent = "注销账号"; }
+  }
+  function closeDelBox() {
+    const box = $("del-box");
+    if (box) box.style.display = "none";
+    const p = $("del-password");
+    if (p) p.value = "";
+    delMsg("");
+    disarmDel();
+  }
+
+  if ($("btn-del")) {
+    $("btn-del").addEventListener("click", () => {
+      const box = $("del-box");
+      if (box && box.style.display !== "none") { closeDelBox(); return; }   // 已经打开了，再点就收起来
+      const b = $("btn-del");
+      if (!delArmed) {
+        // 第一次点：只变红，不弹任何东西。防手滑。
+        delArmed = true;
+        b.classList.add("arm");
+        b.textContent = "再点一次 · 真注销";
+        clearTimeout(delArmTimer);
+        delArmTimer = setTimeout(disarmDel, 6000);
+        return;
+      }
+      disarmDel();
+      box.style.display = "";
+      delMsg("填一遍密码，确认是你本人。");
+      try { $("del-password").focus(); } catch (e) { /* ignore */ }
+    });
+  }
+
+  if ($("btn-del-cancel")) {
+    $("btn-del-cancel").addEventListener("click", closeDelBox);
+  }
+
+  if ($("btn-del-go")) {
+    $("btn-del-go").addEventListener("click", async () => {
+      const pw = ($("del-password").value || "");
+      if (!pw) { delMsg("先填密码", "err"); return; }
+      const btn = $("btn-del-go");
+      btn.disabled = true;
+      btn.textContent = "正在注销…";
+      const who = currentName();
+      try {
+        await api("/api/account/delete", { password: pw });
+        setToken("");
+        setName("");
+        dropAccount(who);
+        $("card-user").style.display = "none";
+        $("card-login").style.display = "";
+        $("status").textContent = "未登录";
+        setGuest(true);
+        applyMode("login");
+        msg("账号已注销，记录已经删干净了。", "ok");
+        toast("账号已注销");
+        if (window.MC && MC.applyTheme) MC.applyTheme();
+      } catch (e) {
+        delMsg(e.message || "注销失败", "err");
+        btn.disabled = false;
+        btn.textContent = "确认注销";
+      }
+    });
+  }
+
+  /* 没登录时把顶栏导航收掉，只留左上角标志：新人进不来别的页 */
+  function setGuest(on) {
+    document.body.classList.toggle("mc-guest", !!on);
+  }
+
   function render(user) {
+    setGuest(false);      // 登录着：导航放出来（加号流程也算登录着）
     if (adding) return;   // 正在「登录其他账号」，别把表单顶回账号卡
+    closeDelBox();        // 换人/重新登录后，注销框别留着
     $("card-login").style.display = "none";
     $("card-user").style.display = "";
     const cancelAdd = $("btn-cancel-add");

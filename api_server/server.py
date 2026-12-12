@@ -21,6 +21,8 @@
 """
 
 import base64
+import gzip
+import hashlib
 import hmac
 import io
 import json
@@ -40,6 +42,7 @@ from contextlib import redirect_stdout
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlparse
+import urllib.request
 
 sys.dont_write_bytecode = True
 
@@ -57,6 +60,19 @@ import accounts  # 同目录 api_server/accounts.py（账号、验证码、管�
 
 DEFAULT_PORT = 8765
 
+# 跨域白名单：前端放 GitHub Pages、后端走内网穿透时必须放开这几个源。
+# 想加自己的穿透域名，设环境变量 MC_ALLOW_ORIGINS="https://a.com,https://b.com" 就行。
+_DEFAULT_ORIGINS = (
+    "https://maestrocore.cn",
+    "https://www.maestrocore.cn",
+    "https://maestrocoredev.github.io",
+)
+ALLOW_ORIGINS = _DEFAULT_ORIGINS + tuple(
+    o.strip().rstrip("/")
+    for o in (os.environ.get("MC_ALLOW_ORIGINS") or "").split(",")
+    if o.strip()
+)
+
 MIME = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
@@ -69,19 +85,40 @@ MIME = {
     ".musicxml": "application/xml; charset=utf-8",
 }
 
+# 带 ?v= 的资源可以放心让浏览器长期缓存；文本类再多压一层 gzip。
+# 手机 4G 下这几个文件加起来两百多 KB，压完大概三分之一，翻页不再重复下载。
+CACHE_IMMUTABLE = {".css", ".js", ".png", ".jpg", ".jpeg", ".svg", ".ico", ".webp", ".woff2"}
+CACHE_COMPRESS = {".css", ".js", ".html", ".json", ".svg", ".txt", ".musicxml"}
+_GZ_CACHE = {}
+
 # 后台任务表：job_id -> {"status","log","error","result"}
 _jobs = {}
 _jobs_lock = threading.Lock()
 
-# 同一时间只跑一条流水线：homr 会 chdir 到自己的目录，两条并行必然互相踩
+# 同一时间只跑一条流水线：HOMR 吃资源，并行会互相拖死
 _pipeline_lock = threading.Lock()
 _running_job = {"id": None}
+
+# 排队：后来的请求不报错，挂进队列等前一条跑完（4核4G 同时跑两条基本等于卡死）
+_queue_lock = threading.Lock()
+_queue_waiting = 0
+QUEUE_MAX = 8                      # 队伍上限，再多就真的顶不住了，只能让用户过会儿再来
+QUEUE_WAIT_TIMEOUT = 900           # 单次等待上限 15 分钟，超时算失败并退额度
+QUEUE_MSG = "当前排队人数较多，AI 正在疯狂算图中，请稍候几分钟再试。"
 # 删历史 = 删目录 + 重排编号 + 重写 index.json，别和另一条删除撞在一起
 _history_lock = threading.Lock()
+
+# 在线状态（只在内存里，重启就清空，不要往 users.json 里写）：
+# uid -> {"ts": 最后一次心跳, "page": 页面, "activity": 正在做什么, "ip": 来源}
+_presence = {}
+_presence_lock = threading.Lock()
+PRESENCE_ONLINE = 150          # 150 秒内有心跳算在线（心跳 40 秒一次，留够余量）
 
 
 class _JobLog(io.TextIOBase):
     """把流水线的 print 实时喂给 /api/job，页面才能看到「第 1/2 页」「已识别 40%」。"""
+
+    MAX_CHARS = 160_000          # 只留最后这么长；HOMR 的日志能刷到几 MB，全留会吃内存
 
     def __init__(self, job_id, interval=0.6):
         self.job_id = job_id
@@ -91,6 +128,8 @@ class _JobLog(io.TextIOBase):
 
     def write(self, s):
         self.buf.write(s)
+        if self.buf.tell() > self.MAX_CHARS:
+            self.buf = io.StringIO(self.buf.getvalue()[-self.MAX_CHARS // 2:])
         now = time.time()
         if now - self._last >= self.interval:
             self._last = now
@@ -111,7 +150,33 @@ class _JobLog(io.TextIOBase):
 # ---------------------------------------------------------------- 数据读取
 def _stamp():
     from datetime import datetime
-    return datetime.now().strftime("%Y%m%d_%H%M%S")
+    # 带上微秒：同一秒内连传两单（重传、手快点两下）不会落进同一个 uploads 目录，
+    # 否则第二单的 01.jpg 会把第一单的图盖掉，识别出来的页序就乱了。
+    return datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+
+
+def _sniff_image(raw):
+    """按文件头认图片格式，返回扩展名；认不出返回 None。
+    只认 HOMR/OpenCV 真能读的：png / jpg / webp / bmp / gif / tif。"""
+    if not raw or len(raw) < 12:
+        return None
+    head = raw[:12]
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if head.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return ".webp"
+    if head.startswith(b"BM"):
+        return ".bmp"
+    if head[:6] in (b"GIF87a", b"GIF89a"):
+        return ".gif"
+    if head[:4] in (b"II*\x00", b"MM\x00*"):
+        return ".tif"
+    # HEIC/HEIF：ftyp 盒子里带 heic/heix/hevc/mif1，单独认出来好给一句人话提示
+    if raw[4:8] == b"ftyp":
+        return None
+    return None
 
 
 def _prune_uploads(keep_days=3):
@@ -164,6 +229,29 @@ USAGE_FILE = VAR_DIR / "usage.json"
 _usage_lock = threading.Lock()
 DAILY_LIMIT = int(os.environ.get("MC_DAILY_LIMIT", "10"))
 
+# 兑换码试错限流：同一账号 + 同一 IP，10 分钟内最多错 8 次，防着有人暴力猜码
+_redeem_fails = {}
+_redeem_lock = threading.Lock()
+REDEEM_FAIL_MAX = 8
+REDEEM_FAIL_WINDOW = 600
+
+# ---------------- Bug 反馈 ----------------
+# 存一处 JSON：前台只写、管理员读；字段含义见 _bug_public / POST /api/report_bug
+BUG_FILE = VAR_DIR / "bugs.json"
+BUG_TYPES = {
+    "ui": "UI 显示问题",
+    "ocr": "识别准确率",
+    "crash": "功能报错",
+    "perf": "性能卡顿",
+    "other": "其他",
+}
+BUG_TITLE_MAX = 50
+BUG_CONTENT_MAX = 500
+BUG_CONTACT_MAX = 120
+BUG_IP_WINDOW = 600          # 同一个 IP 10 分钟只能提交一条
+_bug_lock = threading.RLock()
+_bug_ip_seen = {}
+
 # 访问口令：文件存在就启用（一行口令），不存在就完全放开（本机玩的时候不用管）
 ACCESS_FILE = pathlib.Path(__file__).resolve().parent / "access_key.txt"
 COOKIE_NAME = "mc_key"
@@ -215,6 +303,22 @@ def _account(handler):
         return accounts.verify_token(_token(handler))
     except Exception:  # noqa: BLE001
         return None
+
+
+def _banned_reply(handler):
+    """被封禁的账号：任何接口一律 403，令牌不作废但什么都干不了。
+    只认“令牌有效 + 账号 banned”，没登录的人不受影响（照样走原来的 401）。"""
+    try:
+        user = accounts.verify_token(_token(handler))
+    except Exception:  # noqa: BLE001
+        return False
+    if user and accounts.is_banned(user) and not accounts.is_admin(user):
+        # 登录/登出/看自己账号这几件事放过，否则被封的人连“退出登录”都点不了
+        if "/api/account/" in (handler.path or ""):
+            return False
+        handler._json({"error": "您的账号已被管理员封禁", "banned": True}, 403)
+        return True
+    return False
 
 
 def _owner(handler):
@@ -278,6 +382,46 @@ def _claim_legacy(owner, records):
 
 def _session_results_file(owner):
     return RESULTS_DIR / f"{owner}.json"
+
+
+# ---------------------------------------------------------------- 在线状态
+def _presence_touch(user, page="", activity="", ip=""):
+    """用户页面每 40 秒报一次“我还在、我在哪个页面”。
+    只放内存：写 users.json 太贵，而且重启后“谁在线”本来就该重新算。"""
+    if not user:
+        return
+    uid = str(user.get("id") or "")
+    if not uid:
+        return
+    with _presence_lock:
+        rec = _presence.get(uid) or {}
+        rec["ts"] = time.time()
+        if page:
+            rec["page"] = str(page)[:24]
+        if activity:
+            rec["activity"] = str(activity)[:60]
+        if ip:
+            rec["ip"] = str(ip)[:40]
+        _presence[uid] = rec
+        # 顺手清掉太久没动静的，别让这个表一路长
+        if len(_presence) > 200:
+            cutoff = time.time() - 3600
+            for k in [k for k, v in _presence.items() if (v.get("ts") or 0) < cutoff]:
+                _presence.pop(k, None)
+
+
+def _presence_of(uid):
+    with _presence_lock:
+        rec = dict(_presence.get(str(uid or "")) or {})
+    if not rec:
+        return {"online": False, "page": "", "activity": "", "ago": None}
+    ago = max(0, int(time.time() - (rec.get("ts") or 0)))
+    return {
+        "online": ago <= PRESENCE_ONLINE,
+        "page": rec.get("page") or "",
+        "activity": rec.get("activity") or "",
+        "ago": ago,
+    }
 
 
 def _sess_apply_rename(mapping, removed):
@@ -396,11 +540,66 @@ def _quota_add(user_key, tokens):
         _usage_write(data)
 
 
+def _quota_refund(user_key):
+    """识别失败把刚扣的那一次退回去：不能因为 HOMR 崩了白烧一次额度。"""
+    try:
+        with _usage_lock:
+            data = _usage_read()
+            rec = (data.get(_today()) or {}).get(user_key) or {}
+            if int(rec.get("count") or 0) > 0:
+                rec["count"] = int(rec["count"]) - 1
+                _usage_write(data)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _load_json(path, default=None):
     try:
         return json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return default
+
+
+# ---------------- Bug 反馈：读写、限流 ----------------
+def _bug_read():
+    """bugs.json 读成 {"bugs": [...]}；文件坏了当空表，绝不让接口 500。"""
+    data = _load_json(BUG_FILE, {"bugs": []})
+    if isinstance(data, list):
+        data = {"bugs": data}
+    if not isinstance(data, dict):
+        data = {"bugs": []}
+    bugs = data.get("bugs")
+    data["bugs"] = [b for b in bugs if isinstance(b, dict)] if isinstance(bugs, list) else []
+    return data
+
+
+def _bug_write(data):
+    """先写临时文件再 os.replace：写到一半断电也不会把已有的反馈写坏。"""
+    BUG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = BUG_FILE.with_name(BUG_FILE.name + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, BUG_FILE)
+
+
+def _bug_ip_allow(ip):
+    """同一 IP 10 分钟放一条。返回 0 表示放行，否则返回还要等多少秒。"""
+    now = time.time()
+    with _bug_lock:
+        last = float(_bug_ip_seen.get(ip) or 0)
+        if last and now - last < BUG_IP_WINDOW:
+            return int(BUG_IP_WINDOW - (now - last)) or 1
+        _bug_ip_seen[ip] = now
+        if len(_bug_ip_seen) > 2000:                     # 别让这张表无限长
+            for k, t in list(_bug_ip_seen.items()):
+                if now - float(t) > BUG_IP_WINDOW * 6:
+                    _bug_ip_seen.pop(k, None)
+    return 0
+
+
+def _bug_ip_release(ip):
+    """入库失败时把刚才那次的限流标记撤掉，别让人白等 10 分钟。"""
+    with _bug_lock:
+        _bug_ip_seen.pop(ip, None)
 
 
 def _index_records():
@@ -435,42 +634,111 @@ def latest_payload():
 
 
 def theme_state(admin=False, user=None, aura=False):
-    """主题：默认那套人人可用；隐藏的几套只有管理员 / 兑换码解锁过的账号能看见。
-    主题选择按账号存（users.json 的 theme 字段），不会出现“一个人换色全站跟着变”。"""
+    """主题权限：
+    默认人人可用；极光只能靠爱发电兑换码换（一码一套）；
+    青竹/琥珀/暮紫/霁蓝/赤陶 是彩蛋主题，条件到了才出现；
+    流光溢彩是最高级（管理员 / 报 Bug 换专属码）。
+    主题选择按账号存（users.json 的 theme 字段），一个人换色不影响别人。"""
     try:
         import redeem  # theme_module/redeem.py
-        all_themes = list(redeem.THEMES.keys())
-        if "默认" not in all_themes:
-            all_themes = ["默认"] + all_themes
+        import palette  # theme_module/palette.py
+        all_themes = list(palette.THEMES.keys())
+        meta = palette.THEME_META
+        kind_of = palette.kind_of
     except Exception:  # noqa: BLE001
-        all_themes = ["默认"]
-    unlocked = bool(admin) or bool(user and user.get("themes_unlocked"))
-    aura_ok = bool(aura) or bool(admin) or bool(user and user.get("aura_unlocked"))
+        all_themes, meta = ["默认"], {}
+        kind_of = lambda n: "egg"  # noqa: E731
+    if "默认" not in all_themes:
+        all_themes = ["默认"] + all_themes
+
+    rights = accounts.theme_rights(user) if user else {"redeem": "", "eggs": [], "aura": False}
+    redeem_ok = bool(admin) or bool(rights.get("redeem"))
+    aura_ok = bool(aura) or bool(admin) or bool(rights.get("aura"))
+    egg_ok = set(rights.get("eggs") or [])
+
+    show, locked = [], []
+    for name in all_themes:
+        kind = kind_of(name)
+        if kind == "retired":
+            continue                      # 先收起来的老配色，不进列表也不算隐藏数量
+        ok = (kind == "default"
+              or (kind == "redeem" and redeem_ok)
+              or (kind == "aura" and aura_ok)
+              or (kind == "egg" and (admin or name in egg_ok)))
+        if ok:
+            show.append(name)
+        else:
+            try:
+                import eggs as egg_mod
+                hint = egg_mod.rule_hint(name) if kind == "egg" else (
+                    "爱发电兑换码解锁" if kind == "redeem" else "报 Bug 换专属码")
+            except Exception:  # noqa: BLE001
+                hint = "隐藏主题"
+            locked.append({"key": name, "label": (meta.get(name) or {}).get("label", name),
+                           "kind": kind, "hint": hint})
+
     if user:
         theme = user.get("theme") or "默认"
     else:
-        try:
-            theme = (redeem.load_state().get("theme") or "默认")
-        except Exception:  # noqa: BLE001
-            theme = "默认"
-    if not unlocked:
-        only = ["默认"]
-        if aura_ok and "流光" in all_themes:
-            only.append("流光")          # Bug 猎人只拿流光，不白送其它配色
-        keep = theme if theme in only else "默认"
-        return {"theme": keep, "unlocked": False, "admin": bool(admin),
-                "aura": aura_ok, "themes": only, "hidden_count": max(0, len(all_themes) - len(only))}
-    show = list(all_themes)
-    if not aura_ok and "流光" in show:
-        show.remove("流光")            # 普通解锁看不到、也选不到最高级主题
+        theme = "默认"
     if theme not in show:
         theme = "默认"
-    return {"theme": theme, "unlocked": True, "aura": aura_ok,
-            "admin": bool(admin), "themes": show, "hidden_count": 0}
+    return {"theme": theme, "unlocked": bool(redeem_ok or egg_ok or aura_ok),
+            "admin": bool(admin), "aura": aura_ok,
+            "themes": show, "locked": locked,
+            "redeem_theme": rights.get("redeem") or "",
+            "hidden_count": len(locked)}
+
 
 
 # ---------------------------------------------------------------- 跑流水线
-def _run_pipeline_job(job_id, payload, owner=""):
+def _run_queued_job(job_id, payload, owner="", quota_keys=()):
+    """排队线程：先等前面的单子跑完，抢到锁再走正常流水线。
+
+    注意：锁由 _run_pipeline_job 的 finally 释放，这里绝不能再 release 一次，
+    否则会放掉别人的锁，变成两条流水线并行（就是这次要解决的问题）。
+    """
+    global _queue_waiting
+    got = False
+    try:
+        got = _pipeline_lock.acquire(timeout=QUEUE_WAIT_TIMEOUT)
+    except Exception:  # noqa: BLE001
+        got = False
+    finally:
+        with _queue_lock:
+            _queue_waiting = max(0, _queue_waiting - 1)
+
+    if not got:
+        # 等了 15 分钟还没轮到：算失败，额度退回，别让用户白扣次数
+        for key in quota_keys:
+            _quota_refund(key)
+        with _jobs_lock:
+            job = _jobs.get(job_id)
+            if job is not None:
+                job.update({"status": "error",
+                            "error": "排队太久还没轮到，额度已退回，过会儿再试一次。"})
+        return
+
+    _running_job["id"] = job_id
+    with _jobs_lock:
+        job = _jobs.get(job_id)
+        if job is not None:
+            job.update({"status": "running", "position": 0})
+    try:
+        _run_pipeline_job(job_id, payload, owner, quota_keys)
+    except Exception as exc:  # noqa: BLE001
+        # _run_pipeline_job 自己已经兜过异常了，这里只是双保险，别让锁留在手里
+        try:
+            _pipeline_lock.release()
+        except RuntimeError:
+            pass
+        with _jobs_lock:
+            job = _jobs.get(job_id)
+            if job is not None and job.get("status") not in ("done", "error"):
+                job.update({"status": "error", "error": f"{exc}"})
+
+
+def _run_pipeline_job(job_id, payload, owner="", quota_keys=()):
     log = _JobLog(job_id)
     before = {r.get("folder") for r in _index_records() if r.get("folder")}
     try:
@@ -487,7 +755,9 @@ def _run_pipeline_job(job_id, payload, owner=""):
             )
         log.flush()
         if not result:
-            result = latest_payload()
+            # 以前这里会退回上一次的旧结果，页面看起来“识别成功了”，其实什么都没写进历史。
+            # 直接报错，前端才会提示失败，不会拿旧曲名糊弄人。
+            raise RuntimeError("这次没有产出新结果（HOMR 或 AI 环节没跑通），历史记录也不会新增。")
 
         # 这一单新产生的历史文件夹记到本人（账号或会话）名下，别人看不到
         after = {r.get("folder") for r in _index_records() if r.get("folder")}
@@ -505,9 +775,13 @@ def _run_pipeline_job(job_id, payload, owner=""):
         log.flush()
         with _jobs_lock:
             _jobs[job_id].update({"status": "done", "result": result, "owner": owner})
+        # 存一份，下次同一张图直接还结果，不用再跑一遍
+        _cache_put(payload.get("_sig"), result)
     except Exception as exc:  # noqa: BLE001
         log.write(f"\n[失败] {exc}\n")
         log.flush()
+        for key in quota_keys:
+            _quota_refund(key)
         with _jobs_lock:
             _jobs[job_id].update({
                 "status": "error",
@@ -517,10 +791,94 @@ def _run_pipeline_job(job_id, payload, owner=""):
     finally:
         _running_job["id"] = None
         _pipeline_lock.release()
-        # 只留最近 20 个任务，免得内存里越堆越多
+        # 只留最近 20 个任务：按创建时间淘汰，别按 job_id 的随机串淘汰，
+        # 否则可能把正在跑的那个删掉，状态更新直接 KeyError。
         with _jobs_lock:
-            for old in sorted(_jobs.keys())[:-20]:
+            finished = [(v.get("created", 0), k) for k, v in _jobs.items()
+                        if k != job_id and v.get("status") in ("done", "error")]
+            for _, old in sorted(finished)[:-15]:
                 _jobs.pop(old, None)
+
+
+# ---------------- 管理操作留痕 ----------------
+# 安全评估报告里承诺“处置动作均有记录”，这里按行追加 JSON，方便事后追溯
+AUDIT_FILE = VAR_DIR / "admin_audit.log"
+
+
+def _audit(action, detail, ip=""):
+    """管理员处置动作留痕：封禁、解封、删反馈、一键进入都要留一条。"""
+    try:
+        VAR_DIR.mkdir(parents=True, exist_ok=True)
+        rec = {
+            "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "action": action,
+            "detail": str(detail),
+            "ip": str(ip or ""),
+        }
+        with _bug_lock:
+            with open(AUDIT_FILE, "a", encoding="utf-8") as f:
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    except OSError:
+        pass  # 留痕失败绝不影响主流程
+
+
+# ---------------- 同一张图不重复跑 ----------------
+# 手机重拍、连点两下、网络断了重发，都会把一模一样的图再算一遍。
+# 4 核 4G 跑一条流水线要几十秒，这种重复白烧 CPU。按「账号 + 图内容 + 识别参数」
+# 存一份结果，命中就直接把上次的结果还回去，一秒钟出结果，也不扣次数。
+# 只在同一账号内复用：别人的历史文件夹不能漏出去。
+CACHE_DIR = VAR_DIR / "recog_cache"
+CACHE_KEEP = 40                    # 最多留 40 份，按时间淘汰
+CACHE_MAX_BYTES = 600 * 1024       # 单份结果超过 600KB 就不缓存，别把磁盘写胖
+
+
+def _cache_key(raw_list, params, owner=""):
+    """图内容哈希 + 参数 + 账号：三者任何一个不同都不算同一单。"""
+    h = hashlib.sha256()
+    for raw in raw_list:
+        h.update(str(len(raw)).encode())
+        h.update(raw)
+    h.update(json.dumps(params, ensure_ascii=False, sort_keys=True).encode("utf-8"))
+    h.update(("|" + str(owner or "")).encode("utf-8"))
+    return h.hexdigest()
+
+
+def _cache_get(key):
+    if not key:
+        return None
+    p = CACHE_DIR / f"{key}.json"
+    try:
+        if not p.exists():
+            return None
+        if time.time() - p.stat().st_mtime > 7 * 86400:   # 一周前的当过期
+            return None
+        data = json.loads(p.read_text(encoding="utf-8"))
+        res = data.get("result")
+        return res if isinstance(res, dict) and res else None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _cache_put(key, result):
+    if not key or not isinstance(result, dict):
+        return
+    try:
+        blob = json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "result": result},
+                          ensure_ascii=False)
+        if len(blob.encode("utf-8")) > CACHE_MAX_BYTES:
+            return
+        CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = CACHE_DIR / f".{key}.tmp"
+        tmp.write_text(blob, encoding="utf-8")
+        os.replace(tmp, CACHE_DIR / f"{key}.json")
+        files = sorted((f.stat().st_mtime, f) for f in CACHE_DIR.glob("*.json"))
+        for _, old in files[:-CACHE_KEEP]:
+            try:
+                old.unlink()
+            except OSError:
+                pass
+    except OSError:
+        pass  # 缓存写不进去就算了，识别结果已经出来了
 
 
 # ---------------------------------------------------------------- HTTP
@@ -531,7 +889,26 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     # ---- 小工具 ----
-    def _send(self, code, body=b"", ctype="application/json; charset=utf-8", extra=None):
+    def _cors(self):
+        """跨域头：只对白名单内的源回；不带 cookie，登录态走 X-MC-Auth。"""
+        origin = (self.headers.get("Origin") or "").rstrip("/")
+        if origin and origin in ALLOW_ORIGINS:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, HEAD, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers",
+                             "Content-Type, X-MC-Auth, X-MC-User, X-MC-Session")
+            self.send_header("Access-Control-Max-Age", "86400")
+            self.send_header("Vary", "Origin")
+
+    def do_OPTIONS(self):
+        """跨域预检：带了自定义头（X-MC-Auth）的请求浏览器会先问一句。"""
+        self.send_response(204)
+        self.send_header("Content-Length", "0")
+        self._cors()
+        self.end_headers()
+
+    def _send(self, code, body=b"", ctype="application/json; charset=utf-8", extra=None,
+              cache="no-store"):
         if isinstance(body, (dict, list)):
             body = json.dumps(body, ensure_ascii=False).encode("utf-8")
         elif isinstance(body, str):
@@ -539,7 +916,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", cache)
+        self._cors()
         headers = dict(extra or {})
         headers.update(getattr(self, "_resp_extra", None) or {})  # 认证通过时挂上的 Set-Cookie
         for k, v in headers.items():
@@ -615,16 +993,56 @@ class Handler(BaseHTTPRequestHandler):
             return {}
 
     def _file(self, path, ctype=None):
+        path = pathlib.Path(path)
         try:
-            data = pathlib.Path(path).read_bytes()
+            st = path.stat()
+            data = path.read_bytes()
         except OSError:
             return False
-        self._send(200, data, ctype or MIME.get(path.suffix.lower(), "application/octet-stream"))
+        suffix = path.suffix.lower()
+        ctype = ctype or MIME.get(suffix, "application/octet-stream")
+
+        # 带 ?v= 的静态资源（css/js/图）一年内不用再问服务器；没带版本的还是每次校验，
+        # 免得改了文件手机上还拿旧的。
+        has_v = "v=" in (urlparse(self.path).query or "")
+        if has_v and suffix in CACHE_IMMUTABLE:
+            cache = "public, max-age=31536000, immutable"
+        else:
+            cache = "no-cache"
+
+        body = data
+        extra = {}
+        accept = (self.headers.get("Accept-Encoding") or "").lower()
+        if suffix in CACHE_COMPRESS and len(data) > 1024 and "gzip" in accept:
+            key = (str(path), st.st_mtime_ns, len(data))
+            cached = _GZ_CACHE.get(key)
+            if cached is None:
+                cached = gzip.compress(data, compresslevel=6, mtime=0)
+                if len(_GZ_CACHE) > 96:
+                    _GZ_CACHE.clear()
+                _GZ_CACHE[key] = cached
+            body = cached
+            extra = {"Content-Encoding": "gzip", "Vary": "Accept-Encoding"}
+
+        # 没到期的资源第二次进来只回 304，省流量也省渲染前的等待
+        etag = '"%x-%x"' % (st.st_mtime_ns, st.st_size)
+        extra["ETag"] = etag
+        if etag in (self.headers.get("If-None-Match") or ""):
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", cache)
+            self._cors()
+            self.end_headers()
+            return True
+
+        self._send(200, body, ctype, extra=extra, cache=cache)
         return True
 
     # ---- 路由 ----
     def do_GET(self):
         if not self._gate():
+            return
+        if _banned_reply(self):
             return
         route = urlparse(self.path).path
         route = unquote(route)
@@ -637,6 +1055,25 @@ class Handler(BaseHTTPRequestHandler):
             u = _account(self)
             return self._json(theme_state(admin=accounts.is_admin(u), user=u,
                                           aura=accounts.is_aura(u)))
+        if route == "/api/fortune":
+            # 每日运势：数字由服务端算（日期 + 账号），同一天点多少次都是同一个数
+            try:
+                import fortune as fortune_mod
+                user = _account(self)
+                uid = (user or {}).get("id") or "anon"
+                n, text, tier = fortune_mod.today(_today(), uid)
+                unlocked = []
+                if tier == "legend" and user:
+                    unlocked = accounts.egg_event(user.get("id"), "fortune100")
+                fresh = accounts.verify_token(_token(self))
+                return self._json({
+                    "n": n, "text": text, "tier": tier,
+                    "unlocked": unlocked,
+                    "themes": theme_state(admin=accounts.is_admin(fresh), user=fresh,
+                                          aura=accounts.is_aura(fresh)),
+                })
+            except Exception as exc:  # noqa: BLE001
+                return self._json({"error": f"运势算不出来：{exc}"}, 500)
         if route == "/api/meta":
             return self._json(_meta())
         if route == "/api/health":
@@ -653,6 +1090,26 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/sponsors":
             data = _load_json(VAR_DIR / "sponsors.json", {"sponsors": []})
             return self._json(data or {"sponsors": []})
+        if route == "/api/redeem/list":
+            user = _account(self)
+            if not user or not accounts.is_admin(user):
+                return self._json({"ok": False, "msg": "只有管理员能看发码记录"}, 403)
+            try:
+                import redeem
+                return self._json({"ok": True, "list": redeem.issued_list()})
+            except Exception as exc:  # noqa: BLE001
+                return self._json({"ok": False, "msg": str(exc)}, 500)
+        if route == "/api/account/notice":
+            # 自己那条待展示的提示（目前只有“管理员来巡查了”）。
+            # 取一次就清掉，读完不会再弹第二遍。
+            try:
+                user = accounts.verify_token(_token(self))
+            except Exception as exc:  # noqa: BLE001
+                return self._json({"ok": False, "msg": f"账号服务出错：{exc}"}, 500)
+            if not user:
+                return self._json({"ok": False, "logged_in": False})
+            return self._json({"ok": True, "logged_in": True,
+                               "notice": accounts.take_notice(user)})
         if route == "/api/account/me":
             try:
                 pass  # accounts 已在模块顶部导入
@@ -706,12 +1163,87 @@ class Handler(BaseHTTPRequestHandler):
             job_id = route.rsplit("/", 1)[-1]
             with _jobs_lock:
                 job = dict(_jobs.get(job_id) or {})
-            if job:
-                owner_of_job = job.get("owner") or ""
-                req_owner = _owner(self)
-                if owner_of_job and req_owner != owner_of_job:
-                    return self._json({"error": "任务不存在"}, 404)
-            return self._json(job) if job else self._json({"error": "任务不存在"}, 404)
+            if not job:
+                return self._json({"error": "任务不存在"}, 404)
+            owner_of_job = job.get("owner") or ""
+            req_owner = _owner(self)
+            if owner_of_job and req_owner != owner_of_job:
+                return self._json({"error": "任务不存在"}, 404)
+
+            # 排队位置要现算：以前是下单那一刻写死的 position，
+            # 前面的人跑完了也不改，排在后面的人永远看到“前面还有 3 个”，
+            # 以为卡死了，就反复刷/反复重传。
+            if job.get("status") == "queued":
+                created = job.get("created") or 0
+                ahead = 0
+                with _jobs_lock:
+                    for k, v in _jobs.items():
+                        if k == job_id or v.get("status") != "queued":
+                            continue
+                        if (v.get("created") or 0) < created:
+                            ahead += 1
+                job["position"] = ahead + (1 if _running_job["id"] else 0) + 1
+
+            # 进度日志只给尾巴：HOMR 一次能刷几 MB，整包塞给手机，
+            # 每 1.2 秒一轮，流量和内存都白烧。真要看全程就带 ?full=1。
+            qs = parse_qs(urlparse(self.path).query)
+            want_full = (qs.get("full") or [""])[0] in ("1", "true", "yes")
+            if not want_full and job.get("status") not in ("done",):
+                log = job.get("log") or ""
+                if len(log) > 6000:
+                    job["log"] = "…（省略前 " + str(len(log) - 6000) + " 字）\n" + log[-6000:]
+            job.pop("trace", None)
+            return self._json(job)
+
+        # ---- 管理员：用户管理面板（只有管理员能调，普通账号一律 403）----
+        if route == "/api/admin/users":
+            user = _account(self)
+            if not user or not accounts.is_admin(user):
+                return self._json({"ok": False, "msg": "只有管理员能看用户列表"}, 403)
+            users = accounts.list_users()
+            # 每人带一份“现在在不在线、在哪个页面、多久前动过”
+            for u in users:
+                u["live"] = _presence_of(u.get("id"))
+            return self._json({"ok": True, "users": users, "count": len(users)})
+
+        if route == "/api/admin/user/history":
+            user = _account(self)
+            if not user or not accounts.is_admin(user):
+                return self._json({"ok": False, "msg": "只有管理员能看别人的记录"}, 403)
+            qs = parse_qs(urlparse(self.path).query)
+            uid = (qs.get("id") or [""])[0].strip()
+            if not uid:
+                return self._json({"ok": False, "msg": "缺少账号 id"}, 400)
+            known = [u for u in accounts.list_users() if u.get("id") == uid]
+            if not known:
+                return self._json({"ok": False, "msg": "没有这个账号"}, 404)
+            owner = "acct_" + uid
+            owned = _sess_folders(owner) or []
+            recs = [r for r in _index_records() if (r.get("folder") or "") in owned]
+            recs.sort(key=lambda r: int(r.get("index") or 0), reverse=True)
+            slim = []
+            for r in recs:
+                slim.append({
+                    "index": r.get("index"),
+                    "folder": r.get("folder"),
+                    "title": r.get("title") or r.get("name") or "",
+                    "created": r.get("created") or r.get("time") or "",
+                    "instrument": r.get("instrument") or "",
+                })
+            # 管理员看谁的记录，就给谁留一句“管理员来巡查了”：
+            # 对方页面开着（在线）二十秒内就会收到，人不在线就等他下次进来看到。
+            # 看管理员自己的号不用发。
+            if not accounts.is_admin(known[0]):
+                accounts.push_notice(uid, "管理员来巡查了")
+            return self._json({"ok": True, "user": known[0], "list": slim, "count": len(slim)})
+
+        if route in ("/api/bug/list", "/api/report_bug/list"):
+            # 反馈列表：只给管理员；普通账号一律 403，不会有任何泄露
+            if not user or not accounts.is_admin(user):
+                return self._json({"ok": False, "msg": "只有管理员能看反馈列表"}, 403)
+            data = _bug_read()
+            items = sorted(data["bugs"], key=lambda b: str(b.get("created") or ""), reverse=True)
+            return self._json({"ok": True, "list": items, "count": len(items)})
 
         if route.startswith("/assets/"):
             return self._file(FRONTEND / route.lstrip("/"))
@@ -727,9 +1259,12 @@ class Handler(BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_POST(self):
+        global _queue_waiting
         route = urlparse(self.path).path
 
         if not self._gate():
+            return
+        if _banned_reply(self):
             return
 
         if route == "/api/account/me":
@@ -772,6 +1307,8 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:  # noqa: BLE001
                 return self._json({"ok": False, "msg": f"登录出错：{exc}"}, 500)
             if not res.get("ok"):
+                if res.get("banned"):
+                    return self._json(res, 403)
                 return self._json(res, 429 if res.get("locked") else 400)
             return self._send(200, res, extra={"Set-Cookie": accounts_token_cookie(res.get("token"))})
 
@@ -792,6 +1329,24 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:  # noqa: BLE001
                 pass
             return self._send(200, {"ok": True},
+                              extra={"Set-Cookie": "mc_auth=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"})
+
+        if route == "/api/account/delete":
+            # 注销账号：本人登录着 + 密码对才执行；动作写进审计日志再删，
+            # 保证“账号删了但这次操作还查得到”这句承诺站得住
+            user = _account(self)
+            if not user:
+                return self._json({"ok": False, "msg": "先登录再注销"}, 401)
+            payload = self._body_json()
+            ip = (self.client_address or ("",))[0]
+            try:
+                res = accounts.delete_user(user.get("id"), payload.get("password"), ip=ip)
+            except Exception as exc:  # noqa: BLE001
+                return self._json({"ok": False, "msg": f"注销出错：{exc}"}, 500)
+            if not res.get("ok"):
+                return self._json(res, 400)
+            _audit("account_delete", f'{res.get("name") or ""}|{res.get("id") or ""}', ip)
+            return self._send(200, res,
                               extra={"Set-Cookie": "mc_auth=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"})
 
         if route == "/api/history/delete":
@@ -846,25 +1401,31 @@ class Handler(BaseHTTPRequestHandler):
             owner = _owner(self)
 
             # 额度先扣：以前是先落盘再查额度，额度用完的人也能把磁盘写满
+            # 管理员是自己人，不在免费次数这套规则里，直接放行（也不记他的账）
+            acct = _account(self)
+            skip_quota = bool(acct and accounts.is_admin(acct))
             uk = _user_key(self)
-            used, left = _quota_check(uk)
-            if left <= 0:
-                return self._json({
-                    "error": f"今天的免费次数用完了（每天 {DAILY_LIMIT} 次），明天再来；赞助后提升额度。",
-                    "used": used, "left": 0, "limit": DAILY_LIMIT,
-                }, 429)
-            ip_left = _quota_check(_ip_key(self))[1]
-            if ip_left <= 0:
-                return self._json({
-                    "error": f"这台设备今天识别了 {DAILY_LIMIT} 次，先歇一歇；赞助后提升额度。",
-                    "left": 0, "limit": DAILY_LIMIT,
-                }, 429)
+            ipk = _ip_key(self)
+            if not skip_quota:
+                used, left = _quota_check(uk)
+                if left <= 0:
+                    return self._json({
+                        "error": f"今天的免费次数用完了（每天 {DAILY_LIMIT} 次），明天再来；赞助后提升额度。",
+                        "used": used, "left": 0, "limit": DAILY_LIMIT,
+                    }, 429)
+                ip_left = _quota_check(ipk)[1]
+                if ip_left <= 0:
+                    return self._json({
+                        "error": f"这台设备今天识别了 {DAILY_LIMIT} 次，先歇一歇；赞助后提升额度。",
+                        "left": 0, "limit": DAILY_LIMIT,
+                    }, 429)
 
             # 顺手清三天前的上传原图，放后台线程，不拖慢这次请求
             threading.Thread(target=_prune_uploads, daemon=True).start()
 
             # 每个账号/会话一个目录：uploads/<owner>/<时间戳>/，多人同时用不会互相覆盖
             images = []
+            raws = []          # 原始字节，用来算“这张图是不是见过”
             base = ROOT / "temp_debug" / "uploads"
             upload_dir = base / owner / _stamp() if owner else base / _stamp()
             for idx, item in enumerate(payload.get("images_data") or [], start=1):
@@ -873,24 +1434,71 @@ class Handler(BaseHTTPRequestHandler):
                 if not data:
                     continue
                 upload_dir.mkdir(parents=True, exist_ok=True)
-                # 加序号前缀：手机相机连续拍出来的文件常同名（image.jpg），
-                # 以前会互相覆盖，多页上传最后只剩最后一页
-                target = upload_dir / f"{idx:02d}_{name}"
+                # 先按真实文件头判格式，别信文件名：
+                # 手机相册里 HEIC 改名成 .jpg、或者扩展名干脆没有，都可能发生。
+                # 以前一律按后缀存、认不出就给 .png，OpenCV 一读就报“格式不支持”，
+                # 用户只看到一串看不懂的英文。
                 try:
-                    target.write_bytes(base64.b64decode(data))
-                except (ValueError, OSError) as exc:
-                    return self._json({"error": f"图片解码失败：{exc}"}, 400)
+                    raw = base64.b64decode(data + "=" * (-len(data) % 4))
+                except (ValueError, OSError, TypeError) as exc:
+                    return self._json({"error": f"第 {idx} 张图片解码失败：{exc}"}, 400)
+                real = _sniff_image(raw)
+                if not real:
+                    return self._json({
+                        "error": f"第 {idx} 张不是常见图片格式（可能是 iPhone 的 HEIC/HEIF）。"
+                                 "在相册里选“拷贝为 JPG”或截个屏再传。"
+                    }, 400)
+                # 文件名只用页码 + 真实扩展名，不带中文：HOMR 的 OpenCV 读不了中文路径，
+                # 手机相册里「谱子第一页.jpg」这种名字会直接让它报格式不支持。
+                target = upload_dir / f"{idx:02d}{real}"
+                try:
+                    target.write_bytes(raw)
+                except OSError as exc:
+                    return self._json({"error": f"第 {idx} 张图片存不下：{exc}"}, 500)
                 images.append(str(target))
+                raws.append(raw)
 
-            images += [p for p in (payload.get("images") or []) if os.path.exists(p)]
+            # 老接口允许直接传服务器上的绝对路径（桌面助手用），但只认 uploads 里的，
+            # 免得有人拿这个去探服务器上别的文件。
+            for p in (payload.get("images") or []):
+                try:
+                    if not os.path.exists(p):
+                        continue
+                    if ROOT not in pathlib.Path(os.path.abspath(p)).parents:
+                        continue
+                except (OSError, TypeError, ValueError):
+                    continue
+                images.append(p)
             if (payload.get("images_data") or payload.get("images")) and not images:
                 return self._json({"error": "给的图片都不可用"}, 400)
             # 关键：把落好的路径写回 payload，否则流水线拿不到图，会退回根目录的 test.png
             payload["images"] = images
 
-            # 上一单还没跑完就别开第二单：homr 会在进程里 chdir，两个一起跑必出错图
-            if not _pipeline_lock.acquire(blocking=False):
-                # 但上一单如果已经 done/error 了，就是锁没放干净的脏锁，清掉再抢一次
+            # 同一账号把一模一样的图再发一次（重发、连点、网络断了重试）：
+            # 直接还上次的结果，不占流水线、不扣次数。别人的结果不会复用（owner 进了哈希）。
+            sig = _cache_key(raws, {
+                "tempo": payload.get("tempo") or "",
+                "instrument": payload.get("instrument") or "",
+                "provider": payload.get("provider") or "",
+                "title": payload.get("title") or "",
+                "role": payload.get("role") or "",
+            }, owner) if raws else None      # 走服务器路径的老接口没有字节可比，不做复用
+            hit = _cache_get(sig)
+            if hit:
+                cached_job = uuid.uuid4().hex[:8]
+                with _jobs_lock:
+                    _jobs[cached_job] = {"status": "done", "log": "", "error": None,
+                                         "result": hit, "owner": owner,
+                                         "created": time.time(), "cached": True}
+                print(f"[复用] {cached_job} 同一张图之前识别过，跳过流水线")
+                return self._json({"job": cached_job, "status": "done", "cached": True,
+                                   "message": "这张图之前识别过，直接用上次的结果"})
+            payload["_sig"] = sig
+
+            # 同一时间只允许一条流水线在跑：先试着直接抢锁
+            # 抢不到先判一下是不是上一单没放干净的“脏锁”，脏锁清掉再抢一次
+            got_lock = _pipeline_lock.acquire(blocking=False)
+            if not got_lock:
                 stale_id = _running_job["id"]
                 with _jobs_lock:
                     stale = dict(_jobs.get(stale_id) or {}) if stale_id else {}
@@ -901,25 +1509,65 @@ class Handler(BaseHTTPRequestHandler):
                         print("[锁] 清掉上一单没放干净的脏锁")
                     except RuntimeError:
                         pass
-                    if not _pipeline_lock.acquire(blocking=False):
-                        return self._json({
-                            "error": "上一份谱子还在识别，等它跑完再传（大约 1–3 分钟）。",
-                            "busy": _running_job["id"],
-                        }, 409)
-                else:
-                    return self._json({
-                        "error": "上一份谱子还在识别，等它跑完再传（大约 1–3 分钟）。",
-                        "busy": _running_job["id"],
-                    }, 409)
+                    got_lock = _pipeline_lock.acquire(blocking=False)
 
             job_id = uuid.uuid4().hex[:8]
+
+            # 真有人还在跑：不拒绝，挂进队列慢慢等（4核4G 并行两条基本等于卡死）
+            if not got_lock:
+                with _queue_lock:
+                    if _queue_waiting >= QUEUE_MAX:
+                        return self._json({
+                            "status": "busy",
+                            "error": f"排队的人太多了（已经有 {QUEUE_MAX} 个人在等），过几分钟再来。",
+                        }, 503)
+                    _queue_waiting += 1
+                    position = _queue_waiting + 1        # +1 是正在跑的那单，用户看得懂
+                with _jobs_lock:
+                    _jobs[job_id] = {"status": "queued", "log": "", "error": None, "result": None,
+                                     "owner": owner, "created": time.time(), "position": position}
+                if not skip_quota:
+                    _quota_add(uk, 0)
+                    _quota_add(ipk, 0)
+                try:
+                    threading.Thread(target=_run_queued_job,
+                                     args=(job_id, payload, owner, (uk, ipk)), daemon=True).start()
+                except Exception as exc:  # noqa: BLE001
+                    with _queue_lock:
+                        _queue_waiting = max(0, _queue_waiting - 1)
+                    _quota_refund(uk)
+                    _quota_refund(ipk)
+                    with _jobs_lock:
+                        _jobs[job_id].update({"status": "error", "error": f"排队失败：{exc}"})
+                    return self._json({"status": "error", "error": f"排队失败：{exc}"}, 500)
+                print(f"[队列] {job_id} 排队第 {position} 位（前面 {_queue_waiting} 个在等）")
+                return self._json({"job": job_id, "status": "queued",
+                                   "position": position, "message": QUEUE_MSG})
+
+            # 抢到了，立刻跑
             _running_job["id"] = job_id
             with _jobs_lock:
-                _jobs[job_id] = {"status": "running", "log": "", "error": None, "result": None, "owner": owner}
-            threading.Thread(target=_run_pipeline_job, args=(job_id, payload, owner), daemon=True).start()
-            _quota_add(uk, 0)
-            _quota_add(_ip_key(self), 0)
-            return self._json({"job": job_id})
+                _jobs[job_id] = {"status": "running", "log": "", "error": None, "result": None,
+                                 "owner": owner, "created": time.time()}
+            if not skip_quota:
+                _quota_add(uk, 0)
+                _quota_add(ipk, 0)
+            try:
+                threading.Thread(target=_run_pipeline_job,
+                                 args=(job_id, payload, owner, (uk, ipk)), daemon=True).start()
+            except Exception as exc:  # noqa: BLE001
+                # 线程都没起来：把刚扣的额度退回去，锁也放掉
+                _quota_refund(uk)
+                _quota_refund(ipk)
+                _running_job["id"] = None
+                try:
+                    _pipeline_lock.release()
+                except RuntimeError:
+                    pass
+                with _jobs_lock:
+                    _jobs[job_id].update({"status": "error", "error": f"任务启动失败：{exc}"})
+                return self._json({"error": f"任务启动失败：{exc}"}, 500)
+            return self._json({"job": job_id, "status": "running"})
 
         if route == "/api/chat":
             payload = self._body_json()
@@ -962,11 +1610,31 @@ class Handler(BaseHTTPRequestHandler):
             if not user:
                 return self._json({"ok": False, "msg": "先登录账号再兑换"}, 401)
             norm = (code or "").strip().upper().replace(" ", "")
+            ip = (self.client_address or ("",))[0]
+            fkey = f"{user.get('id')}:{ip}"
+            now_ts = time.time()
+            with _redeem_lock:
+                rec = _redeem_fails.get(fkey)
+                if rec and now_ts - rec[0] > REDEEM_FAIL_WINDOW:
+                    rec = None
+                if rec and rec[1] >= REDEEM_FAIL_MAX:
+                    left_sec = int(REDEEM_FAIL_WINDOW - (now_ts - rec[0]))
+                    return self._json({"ok": False, "msg": f"试错太多次，{max(1, left_sec // 60)} 分钟后再来"}, 429)
+            def _mark_fail():
+                with _redeem_lock:
+                    rec = _redeem_fails.get(fkey)
+                    if not rec or now_ts - rec[0] > REDEEM_FAIL_WINDOW:
+                        _redeem_fails[fkey] = [now_ts, 1]
+                    else:
+                        rec[1] += 1
             if norm == accounts.BUG_HUNTER_CODE:            # Bug 猎人码（一次性，绑账号）
                 ok, msg = accounts.unlock_aura(user.get("id"))
                 fresh = accounts.verify_token(_token(self))
                 if not ok:
+                    _mark_fail()
                     return self._json({"ok": False, "msg": msg}, 400)
+                with _redeem_lock:
+                    _redeem_fails.pop(fkey, None)
                 return self._json({"ok": True, "msg": msg,
                                    **theme_state(admin=accounts.is_admin(fresh), user=fresh,
                                                  aura=accounts.is_aura(fresh))})
@@ -976,12 +1644,40 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as exc:  # noqa: BLE001
                 return self._json({"ok": False, "msg": f"兑换失败：{exc}"}, 500)
             if not ok:
+                _mark_fail()
                 return self._json({"ok": False, "msg": msg or "兑换码不对"}, 400)
-            accounts.unlock_themes(user.get("id"))
+            # 管理员在设置页发的一次性码：用过就作废
+            try:
+                ok2, msg2 = redeem.consume(code, user.get("id"))
+                if not ok2:
+                    _mark_fail()
+                    return self._json({"ok": False, "msg": msg2}, 400)
+            except Exception:
+                pass
+            with _redeem_lock:
+                _redeem_fails.pop(fkey, None)
+            # 一个码只换「极光」这一套，其它主题要靠彩蛋
+            accounts.unlock_redeem_theme(user.get("id"))
+            accounts.set_theme(user.get("id"), accounts.REDEEM_THEME)
             fresh = accounts.verify_token(_token(self))
-            return self._json({"ok": True, "msg": msg,
+            return self._json({"ok": True, "msg": f"兑换成功：{accounts.REDEEM_THEME} 已解锁并切换",
                                **theme_state(admin=accounts.is_admin(fresh), user=fresh,
                                              aura=accounts.is_aura(fresh))})
+
+        if route == "/api/redeem/issue":
+            # 管理员发码：一次生成一批，一码一用
+            user = _account(self)
+            if not user or not accounts.is_admin(user):
+                return self._json({"ok": False, "msg": "只有管理员能发兑换码"}, 403)
+            payload = self._body_json()
+            try:
+                import redeem
+                res = redeem.issue(int(payload.get("count") or 100), payload.get("note") or "")
+            except Exception as exc:  # noqa: BLE001
+                return self._json({"ok": False, "msg": f"生成失败：{exc}"}, 500)
+            return self._json({"ok": True, "codes": res.get("codes") or [],
+                               "batch": res.get("batch") or "",
+                               "count": len(res.get("codes") or [])})
 
         if route == "/api/theme":
             # 切换主题：解锁过的人（管理员 / 兑换码）才能换，且只改自己的账号
@@ -990,24 +1686,199 @@ class Handler(BaseHTTPRequestHandler):
             if not user:
                 return self._json({"error": "先登录再换主题"}, 401)
             name = (payload.get("theme") or "默认").strip() or "默认"
-            try:
-                import redeem  # theme_module/redeem.py
-                valid = set(list(redeem.THEMES.keys()) + ["默认"])
-            except Exception:  # noqa: BLE001
-                valid = {"默认", "流光"}
-            if name not in valid:
-                return self._json({"error": "没有这个主题"}, 400)
-            if name == "默认":
-                pass    # 默认配色人人能切回来，不用解锁
-            elif name == "流光":
-                if not accounts.is_aura(user):
-                    return self._json({"error": "流光溢彩只对管理员和 Bug 猎人开放"}, 403)
-            elif not accounts.is_unlocked(user):
-                return self._json({"error": "隐藏主题要管理员账号或兑换码解锁"}, 403)
+            fresh = accounts.verify_token(_token(self))
+            st = theme_state(admin=accounts.is_admin(fresh), user=fresh,
+                             aura=accounts.is_aura(fresh))
+            if name != "默认" and name not in (st.get("themes") or []):
+                return self._json({"error": "这套主题还没解锁（兑换码 / 彩蛋）"}, 403)
             accounts.set_theme(user.get("id"), name)
             fresh = accounts.verify_token(_token(self))
             return self._json(theme_state(admin=accounts.is_admin(fresh), user=fresh,
                                           aura=accounts.is_aura(fresh)))
+
+        if route == "/api/egg":
+            # 彩蛋事件：前端把“发生过什么”报上来，条件在 theme_module/eggs.py 里判
+            payload = self._body_json()
+            user = _account(self)
+            if not user:
+                return self._json({"ok": True, "unlocked": []})   # 没登录就不记进度
+            event = (payload.get("event") or "").strip()
+            extra = payload.get("extra") if isinstance(payload.get("extra"), dict) else {}
+            if not event:
+                return self._json({"ok": False, "msg": "缺少事件名"}, 400)
+            gained = accounts.egg_event(user.get("id"), event, extra)
+            fresh = accounts.verify_token(_token(self))
+            return self._json({"ok": True, "gained": gained,
+                               **theme_state(admin=accounts.is_admin(fresh), user=fresh,
+                                             aura=accounts.is_aura(fresh))})
+
+        if route in ("/api/report_bug", "/api/bug/report"):
+            # 提交一条 Bug 反馈：登录不登录都能提（未登录记这台浏览器的 session）
+            try:
+                clen = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                clen = 0
+            if clen > 64 * 1024:                     # 一篇小作文也用不了这么多，挡住灌数据的
+                return self._json({"ok": False, "msg": "内容太长，精简一下再提交"}, 413)
+
+            payload = self._body_json()
+            if not isinstance(payload, dict):
+                return self._json({"ok": False, "msg": "请求格式不对"}, 400)
+
+            kind = str(payload.get("type") or "").strip()
+            title = " ".join(str(payload.get("title") or "").split())
+            content = str(payload.get("content") or "").strip()
+            contact = str(payload.get("contact") or "").strip()
+
+            if kind not in BUG_TYPES:
+                return self._json({"ok": False, "msg": "请选择反馈类型"}, 400)
+            if not title:
+                return self._json({"ok": False, "msg": "标题不能为空"}, 400)
+            if len(title) > BUG_TITLE_MAX:
+                return self._json({"ok": False, "msg": f"标题最多 {BUG_TITLE_MAX} 个字"}, 400)
+            if not content:
+                return self._json({"ok": False, "msg": "详细内容不能为空"}, 400)
+            if len(content) > BUG_CONTENT_MAX:
+                return self._json({"ok": False, "msg": f"详细内容最多 {BUG_CONTENT_MAX} 个字"}, 400)
+            if len(contact) > BUG_CONTACT_MAX:
+                return self._json({"ok": False, "msg": f"联系方式最多 {BUG_CONTACT_MAX} 个字"}, 400)
+
+            ip = (self.client_address or ("",))[0] or "?"
+            wait = _bug_ip_allow(ip)
+            if wait:
+                mins = max(1, int(wait // 60) + (1 if wait % 60 else 0))
+                return self._json({"ok": False, "msg": f"提交太频繁，同一个 IP 10 分钟只能提一条，{mins} 分钟后再来",
+                                   "wait": wait}, 429)
+
+            user = _account(self)
+            item = {
+                "id": "bug_" + uuid.uuid4().hex[:12],
+                "user_id": str((user or {}).get("id") or ""),
+                "username": str((user or {}).get("name") or ""),
+                "owner": _owner(self),
+                "type": kind,
+                "type_label": BUG_TYPES[kind],
+                "title": title,
+                "content": content,
+                "contact": contact,
+                "ip": ip,
+                "ua": (self.headers.get("User-Agent") or "")[:200],
+                "created": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "status": "未处理",
+            }
+            try:
+                with _bug_lock:
+                    data = _bug_read()
+                    data["bugs"].append(item)
+                    _bug_write(data)
+            except OSError as exc:
+                _bug_ip_release(ip)                   # 没存进去就别占着这次机会
+                return self._json({"ok": False, "msg": f"保存失败：{exc}"}, 500)
+            return self._json({"ok": True, "id": item["id"], "msg": "收到，谢谢反馈"})
+
+        if route in ("/api/bug/resolve", "/api/report_bug/resolve"):
+            # 管理员标记：status 只有“未处理 / 已修复”两种
+            user = _account(self)
+            if not user or not accounts.is_admin(user):
+                return self._json({"ok": False, "msg": "只有管理员能改反馈状态"}, 403)
+            payload = self._body_json()
+            bid = str(payload.get("id") or "").strip()
+            if not bid:
+                return self._json({"ok": False, "msg": "缺少反馈 id"}, 400)
+            status = "未处理" if str(payload.get("status") or "") == "未处理" else "已修复"
+            try:
+                with _bug_lock:
+                    data = _bug_read()
+                    target = None
+                    for b in data["bugs"]:
+                        if str(b.get("id") or "") == bid:
+                            target = b
+                            break
+                    if target is None:
+                        return self._json({"ok": False, "msg": "没有这条反馈"}, 404)
+                    target["status"] = status
+                    target["fixed_at"] = time.strftime("%Y-%m-%d %H:%M:%S") if status == "已修复" else ""
+                    _bug_write(data)
+            except OSError as exc:
+                return self._json({"ok": False, "msg": f"保存失败：{exc}"}, 500)
+            return self._json({"ok": True, "id": bid, "status": status})
+
+        # ---- 在线心跳：任何登录账号都能报，报完管理员面板就能看到他在干嘛 ----
+        if route == "/api/presence":
+            me = _account(self)
+            if not me:
+                return self._json({"ok": False}, 401)
+            payload = self._body_json()
+            _presence_touch(
+                me,
+                page=str(payload.get("page") or ""),
+                activity=str(payload.get("activity") or ""),
+                ip=(self.client_address or ("",))[0],
+            )
+            return self._json({"ok": True})
+
+        # ---- 管理员：一键进入某人账户 ----
+        if route == "/api/admin/user/login":
+            me = _account(self)
+            if not me or not accounts.is_admin(me):
+                return self._json({"ok": False, "msg": "只有管理员能进别人的账户"}, 403)
+            payload = self._body_json()
+            uid = str(payload.get("id") or "").strip()
+            if not uid:
+                return self._json({"ok": False, "msg": "缺少账号 id"}, 400)
+            res = accounts.login_as(uid)
+            if not res.get("ok"):
+                return self._json(res, 400)
+            # 对方在线的话，二十秒内会看到；不在线就等他下次进来看到
+            if not res.get("admin"):
+                live = _presence_of(uid)
+                tip = "管理员正在你的账户里查看"
+                if live.get("online"):
+                    tip = "管理员来巡查了，正在你的账户里查看"
+                accounts.push_notice(uid, tip)
+            _presence_touch(me, page="admin", activity="进入了 " + res.get("name", "") + " 的账户")
+            _audit("impersonate", uid, (self.client_address or ("",))[0])
+            return self._json(res)
+
+        # ---- 管理员：封禁 / 解封账号 ----
+        if route in ("/api/admin/user/ban", "/api/admin/user/unban"):
+            me = _account(self)
+            if not me or not accounts.is_admin(me):
+                return self._json({"ok": False, "msg": "只有管理员能操作账号"}, 403)
+            payload = self._body_json()
+            uid = str(payload.get("id") or "").strip()
+            if uid and uid == str(me.get("id") or ""):
+                return self._json({"ok": False, "msg": "不能封禁自己"}, 400)
+            banned = True if route.endswith("/ban") else False
+            if isinstance(payload.get("banned"), bool):
+                banned = payload["banned"]
+            res = accounts.set_banned(uid, banned)
+            if res.get("ok"):
+                _audit("ban" if banned else "unban", uid,
+                       (self.client_address or ("",))[0])
+            return self._json(res, 200 if res.get("ok") else 400)
+
+        if route in ("/api/bug/delete", "/api/report_bug/delete"):
+            # 管理员删除一条反馈（只此一处会真删，前端会二次确认）
+            user = _account(self)
+            if not user or not accounts.is_admin(user):
+                return self._json({"ok": False, "msg": "只有管理员能删反馈"}, 403)
+            payload = self._body_json()
+            bid = str(payload.get("id") or "").strip()
+            if not bid:
+                return self._json({"ok": False, "msg": "缺少反馈 id"}, 400)
+            try:
+                with _bug_lock:
+                    data = _bug_read()
+                    before = len(data["bugs"])
+                    data["bugs"] = [b for b in data["bugs"] if str(b.get("id") or "") != bid]
+                    if len(data["bugs"]) == before:
+                        return self._json({"ok": False, "msg": "没有这条反馈"}, 404)
+                    _bug_write(data)
+            except OSError as exc:
+                return self._json({"ok": False, "msg": f"保存失败：{exc}"}, 500)
+            _audit("bug_delete", bid, (self.client_address or ("",))[0])
+            return self._json({"ok": True, "id": bid, "msg": "已删除"})
 
         self._json({"error": "not found"}, 404)
 
@@ -1037,6 +1908,23 @@ def _self_check(port, timeout=3.0):
         finally:
             s.close()
     return False
+
+
+class _MaestroHTTPServer(ThreadingHTTPServer):
+    """Windows 上 SO_REUSEADDR 会让两个进程绑同一个端口，旧进程继续用旧代码响应；
+    这里关掉地址复用，第二个实例只能换端口，不会再出现「两个 8765」。"""
+    allow_reuse_address = os.name != "nt"
+    daemon_threads = True
+
+
+def _running_maestro(port, timeout=1.2):
+    """探测 8765 上是不是已经有一个 MaestroCore 在跑。"""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/meta", timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8", "ignore"))
+        return isinstance(data, dict) and bool(data.get("version"))
+    except Exception:  # noqa: BLE001
+        return False
 
 
 FIREFOX_CANDIDATES = [
@@ -1092,11 +1980,25 @@ def main(argv):
         print("[警告] frontend_module/index.html 还不存在，页面会 404。")
 
     addr = (host, port)
+    # 已经有一个在跑就不要再起第二个：以前两个进程都能绑 8765，
+    # 浏览器可能连到旧进程，改完代码怎么刷新都是旧接口。
+    if _running_maestro(port):
+        url = f"http://127.0.0.1:{port}/"
+        print("========================================")
+        print("        MaestroCore 已经在运行          ")
+        print("========================================")
+        print(f"  地址：{url}")
+        print("  不用再开第二个；要重启就先关掉原来的黑窗口。")
+        print("----------------------------------------")
+        if open_browser:
+            threading.Timer(0.5, lambda: open_web(url)).start()
+        return
+
     httpd = None
     last_err = None
     for offset in range(0, 11):  # 端口被占就往后找一个空的，避免「地址已在使用」
         try:
-            httpd = ThreadingHTTPServer((addr[0], port + offset), Handler)
+            httpd = _MaestroHTTPServer((addr[0], port + offset), Handler)
             port = port + offset
             break
         except OSError as exc:
