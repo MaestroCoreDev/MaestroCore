@@ -530,3 +530,29 @@
   .file-item button[data-up] { margin-left: auto !important; }
   .file-item button[data-i] { margin-left: 0 !important; }
 }
+
+/* ==========================================================================
+   手机端"进站就卡"的元凶：带毛玻璃的卡片还在做位移动画。
+   卡片一边平移，背后的内容就得每帧重新模糊一遍，弱一点的 GPU 直接掉帧；
+   顶栏还是 position:fixed，模糊面积更大。处理：
+   1) 进站动画只淡入、不位移，错峰延迟取消（快 0.2 秒落定）；
+   2) 模糊半径 18px → 12px，肉眼几乎看不出，GPU 少算一大截。
+   只动 ≤768px，桌面端一行不影响。
+   ========================================================================== */
+@media (max-width: 768px) {
+  .nav,
+  .card,
+  .shot { animation-name: mc-fadein; animation-duration: .18s; animation-delay: 0s; animation-timing-function: ease; }
+  .card:nth-of-type(2),
+  .card:nth-of-type(3),
+  .card:nth-of-type(4) { animation-delay: 0s; }
+
+  .nav {
+    -webkit-backdrop-filter: blur(12px) saturate(130%);
+    backdrop-filter: blur(12px) saturate(130%);
+  }
+  .card {
+    -webkit-backdrop-filter: blur(12px) saturate(130%);
+    backdrop-filter: blur(12px) saturate(130%);
+  }
+}

@@ -1667,6 +1667,13 @@ html.mc-lowperf .item,
 html.mc-lowperf .plan-line,
 html.mc-lowperf .file-item { animation: none !important; }
 
+/* 低配机器上，“带模糊的卡片还在做位移动画”是最贵的一种组合：
+   卡片一边平移，浏览器就得每帧把背后的内容重新模糊一遍。改成只淡入。 */
+html.mc-lowperf .nav,
+html.mc-lowperf .card { animation: mc-fadein .16s ease both !important; }
+html.mc-lowperf .nav,
+html.mc-lowperf .card { backdrop-filter: blur(9px) saturate(125%); -webkit-backdrop-filter: blur(9px) saturate(125%); }
+
 /* ==========================================================================
    页脚备案号：管局要求挂在页脚、可点进工信部备案系统
    单独一行、小一号、别抢正文的注意力
