@@ -1422,16 +1422,16 @@ class Handler(BaseHTTPRequestHandler):
 
         if route == "/api/account/register":
             payload = self._body_json()
-            # 人机验证 + 限流（管理员白名单直接放行）
+            # 人机验证谁都得过（管理员也不例外）；限流只对普通账号
             ip = (self.client_address or ("",))[0]
             if not _is_admin_name(payload.get("username")):
                 if not _rate_allow(ip):
                     return self._json({"ok": False, "msg": "操作过于频繁，请稍后再试",
                                        "rate_limited": True}, 429)
-                ok, why = _captcha_consume(payload.get("captcha_token"),
-                                           ip, _sid_of(self)[0])
-                if not ok:
-                    return self._json({"ok": False, "msg": why, "need_captcha": True}, 403)
+            ok, why = _captcha_consume(payload.get("captcha_token"),
+                                       ip, _sid_of(self)[0])
+            if not ok:
+                return self._json({"ok": False, "msg": why, "need_captcha": True}, 403)
             try:
                 res = accounts.register(payload.get("username"), payload.get("password"),
                                      ip=(self.client_address or ("",))[0])
@@ -1443,16 +1443,16 @@ class Handler(BaseHTTPRequestHandler):
 
         if route == "/api/account/login":
             payload = self._body_json()
-            # 人机验证 + 限流（管理员白名单直接放行）
+            # 人机验证谁都得过（管理员也不例外）；限流只对普通账号
             ip = (self.client_address or ("",))[0]
             if not _is_admin_name(payload.get("username")):
                 if not _rate_allow(ip):
                     return self._json({"ok": False, "msg": "操作过于频繁，请稍后再试",
                                        "rate_limited": True}, 429)
-                ok, why = _captcha_consume(payload.get("captcha_token"),
-                                           ip, _sid_of(self)[0])
-                if not ok:
-                    return self._json({"ok": False, "msg": why, "need_captcha": True}, 403)
+            ok, why = _captcha_consume(payload.get("captcha_token"),
+                                       ip, _sid_of(self)[0])
+            if not ok:
+                return self._json({"ok": False, "msg": why, "need_captcha": True}, 403)
             try:
                 res = accounts.login(payload.get("username"), payload.get("password"),
                                   ip=(self.client_address or ("",))[0])
@@ -1466,16 +1466,15 @@ class Handler(BaseHTTPRequestHandler):
 
         if route == "/api/account/switch":
             # 本机切换账号：凭之前存下的令牌换回来，不用再输密码，
-            # 但要过一道人机验证（管理员账号照白名单放行）
+            # 但要过一道人机验证（谁切换都得拖，不设白名单）
             payload = self._body_json()
             user = accounts.verify_token(payload.get("token"))
             if not user:
                 return self._json({"ok": False, "msg": "这个账号的登录已经失效了，重新输一次密码就行"}, 401)
-            if not accounts.is_admin(user):
-                ok, why = _captcha_consume(payload.get("captcha_token"),
-                                           (self.client_address or ("",))[0], _sid_of(self)[0])
-                if not ok:
-                    return self._json({"ok": False, "msg": why, "need_captcha": True}, 403)
+            ok, why = _captcha_consume(payload.get("captcha_token"),
+                                       (self.client_address or ("",))[0], _sid_of(self)[0])
+            if not ok:
+                return self._json({"ok": False, "msg": why, "need_captcha": True}, 403)
             # 返回刚才用来切换的那一枚，别把别处最新的一枚塞回给前端
             res = accounts._public(user, (payload.get("token") or "").strip())
             return self._send(200, res, extra={"Set-Cookie": accounts_token_cookie(res.get("token"))})

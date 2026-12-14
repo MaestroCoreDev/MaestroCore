@@ -1402,7 +1402,7 @@
   MC.loadDeferred = function () {
     if (MC._deferred) return MC._deferred;
     const CSS = ["assets/eggs.css?v=1223", "assets/release.css?v=1243", "assets/bugreport.css?v=1231"];
-    const JS = ["assets/eggs.js?v=1228", "assets/release.js?v=1208", "assets/bugreport.js?v=1231"];
+    const JS = ["assets/eggs.js?v=1228", "assets/release.js?v=1209", "assets/bugreport.js?v=1231"];
     MC._deferred = new Promise((resolve) => {
       const head = document.head;
       CSS.forEach((href) => {

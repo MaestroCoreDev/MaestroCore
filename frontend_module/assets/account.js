@@ -199,7 +199,7 @@
     applyMode("login");
     $("username").value = acc && acc.name ? acc.name : "";
     $("password").value = "";
-    $("cap-field").style.display = isAdminName($("username").value) ? "none" : "";
+    $("cap-field").style.display = "";
     capReset();
     try { $("password").focus(); } catch (e) { /* ignore */ }
   }
@@ -237,7 +237,10 @@
   }
 
   document.querySelectorAll(".seg-tab").forEach((btn) => {
-    btn.addEventListener("click", () => applyMode(btn.dataset.tab));
+    btn.addEventListener("click", () => {
+      applyMode(btn.dataset.tab);
+      capReset("换了页面，重新拖一次滑块");   // 验证跟这次提交绑死，不给复用
+    });
   });
 
 /* ---------------- 滑块人机验证（原生 Canvas，零依赖） ----------------
@@ -538,8 +541,7 @@
     onSync(S) {
       const btn = $("btn-go");
       if (!btn) return;
-      const need = !isAdminName($("username") ? $("username").value : "");
-      btn.disabled = need && !S.ok;
+      btn.disabled = !S.ok;   // 谁登录都要先把滑块拖完
     },
   });
 
@@ -712,20 +714,31 @@
     const password = $("password").value;
     if (!username) { msg("先填用户名", "err"); return; }
     if (!password) { msg("先填密码", "err"); return; }
-    // 管理员账号走白名单：不用拖滑块，服务端也认这个名字
-    const adminName = isAdminName(username);
-    if (!adminName && !capLogin.state.ok) {
+    // 不分账号：只要走登录/注册，就得先把滑块拖到底
+    if (!capLogin.state.ok) {
       msg("先把下面的滑块拖到最右边完成验证", "err");
       try { capLogin.state.canvas.focus(); } catch (e) { /* ignore */ }
       return;
     }
     const path = mode === "login" ? "/api/account/login" : "/api/account/register";
-    const body = { username, password };
-    if (!adminName) body.captcha_token = capLogin.state.token;
+    const body = { username, password, captcha_token: capLogin.state.token };
+    // 换号前先记住现在是谁，别让它从本机列表里掉了
+    const prevName = currentName();
+    let prevToken = "";
+    try { prevToken = localStorage.getItem("mc.auth") || ""; } catch (e) { prevToken = ""; }
     const btn = $("btn-go");
     btn.disabled = true;
     try {
       const data = await api(path, body);
+      // 之前登录的那个账号如果不在列表里，补回去（防止它被这次登录挤掉）
+      if (prevName && prevToken && prevName.toLowerCase() !== String(data.name || "").toLowerCase()) {
+        const list = readAccounts();
+        const has = list.some((a) => (a.name || "").toLowerCase() === prevName.toLowerCase());
+        if (!has) {
+          list.unshift({ name: prevName, token: prevToken, admin: false, id: "", stale: false });
+          writeAccounts(list);
+        }
+      }
       setToken(data.token);
       setName(data.name);
       saveAccount(data);
@@ -741,6 +754,7 @@
         msg("");
         toast((mode === "login" ? "已加上 <b>" : "已注册并加上 <b>") + esc(data.name) + "</b>，下面点一下就能切");
         renderSwitch();
+        capReset();   // 这一枚验证用掉了，下次再登录要重新拖
         return;
       }
       msg((mode === "login" ? "登录成功：" : "注册成功，已登录：") + data.name, "ok");
@@ -753,10 +767,8 @@
       msg(text, "err");
       toast(text, 4000);
       // 口令是一次性的：这次用掉了（或过期了），必须重新拖
-      if (!adminName) {
-        if (e.status === 403 && e.data && e.data.need_captcha) capReset("这次验证用掉了，重新拖一次滑块");
-        else capReset("密码不对可以重填，但要把滑块重新拖一次");
-      }
+      if (e.status === 403 && e.data && e.data.need_captcha) capReset("这次验证用掉了，重新拖一次滑块");
+      else capReset("密码不对可以重填，但要把滑块重新拖一次");
     } finally {
       btn.disabled = false;
       capSyncBtn();
@@ -772,10 +784,10 @@
     if (e.key === "Enter") { e.preventDefault(); try { $("password").focus(); } catch (_) {} }
   });
 
-  // 填了管理员名字就收起滑块（白名单），换回普通账号再放出来
+  // 输入用户名只刷新按钮状态：滑块始终在，不分账号
   $("username").addEventListener("input", () => {
     const field = $("cap-field");
-    if (field) field.style.display = isAdminName($("username").value) ? "none" : "";
+    if (field) field.style.display = "";
     capSyncBtn();
   });
 
