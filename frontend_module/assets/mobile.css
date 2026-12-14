@@ -547,12 +547,13 @@
   .card:nth-of-type(3),
   .card:nth-of-type(4) { animation-delay: 0s; }
 
-  .nav {
-    -webkit-backdrop-filter: blur(12px) saturate(130%);
-    backdrop-filter: blur(12px) saturate(130%);
-  }
-  .card {
-    -webkit-backdrop-filter: blur(12px) saturate(130%);
-    backdrop-filter: blur(12px) saturate(130%);
+  /* 注意：这里的 !important 是必须的。base.css 里 html[data-glass="liquid"] .card
+     把模糊定到了 24px，权重比 .card 高，不加 !important 覆盖不下来。
+     极光 / 流光这两套重特效主题已经把卡片模糊关成实色了，别给它们再开回来；
+     低配机那档已经压到 9px，也别往上抬。 */
+  html:not(.mc-lowperf):not([data-theme="极光"]):not([data-theme="流光"]) .nav,
+  html:not(.mc-lowperf):not([data-theme="极光"]):not([data-theme="流光"]) .card {
+    -webkit-backdrop-filter: blur(12px) saturate(135%) !important;
+    backdrop-filter: blur(12px) saturate(135%) !important;
   }
 }
