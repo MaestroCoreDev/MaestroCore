@@ -1465,11 +1465,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, res, extra={"Set-Cookie": accounts_token_cookie(res.get("token"))})
 
         if route == "/api/account/switch":
-            # 本机切换账号：凭之前存下的令牌换回来，不用再输密码
+            # 本机切换账号：凭之前存下的令牌换回来，不用再输密码，
+            # 但要过一道人机验证（管理员账号照白名单放行）
             payload = self._body_json()
             user = accounts.verify_token(payload.get("token"))
             if not user:
                 return self._json({"ok": False, "msg": "这个账号的登录已经失效了，重新输一次密码就行"}, 401)
+            if not accounts.is_admin(user):
+                ok, why = _captcha_consume(payload.get("captcha_token"),
+                                           (self.client_address or ("",))[0], _sid_of(self)[0])
+                if not ok:
+                    return self._json({"ok": False, "msg": why, "need_captcha": True}, 403)
             # 返回刚才用来切换的那一枚，别把别处最新的一枚塞回给前端
             res = accounts._public(user, (payload.get("token") or "").strip())
             return self._send(200, res, extra={"Set-Cookie": accounts_token_cookie(res.get("token"))})

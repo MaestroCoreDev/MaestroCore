@@ -108,33 +108,34 @@
         (a.stale ? '<span class="sw-badge stale">登录已失效</span>' : "") +
         '<span class="sw-fill"></span>' +
         (isCur ? '<span class="sw-cur">当前</span>' : "") +
-        '<button class="sw-del" type="button" data-drop="' + i + '" title="从本机列表里移除">移除</button>' +
+        '<button class="sw-del" type="button" data-drop-name="' + esc(a.name) + '" title="从本机列表里移除">移除</button>' +
       "</div>";
     }).join("");
 
-    // 整行就是切换按钮：点空白处、点名字、点头像都算
+    // 整行就是切换按钮：点空白处、点名字、点头像都算（切换前先过一下验证弹窗）
     host.querySelectorAll(".sw-row").forEach((row) => {
       const acc = list[Number(row.dataset.switch)];
+      if (!acc) return;
       const isCur = (acc.name || "").toLowerCase() === cur;
       row.addEventListener("click", (e) => {
         if (e.target.closest(".sw-del")) return;   // 移除键有自己的活
         if (isCur) return;
-        switchTo(acc);
+        askSwitch(acc);
       });
       row.addEventListener("keydown", (e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          if (!isCur) switchTo(acc);
+          if (!isCur) askSwitch(acc);
         }
       });
     });
-    host.querySelectorAll("[data-drop]").forEach((btn) => {
+    // 移除：认名字不认下标，点哪行就只掉哪行
+    host.querySelectorAll("[data-drop-name]").forEach((btn) => {
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
-        const a = list[Number(btn.dataset.drop)];
-        if (!a) return;
-        dropAccount(a.name);
-        if ((a.name || "").toLowerCase() === cur) { setToken(""); setName(""); location.reload(); }
+        e.preventDefault();
+        const row = btn.closest(".sw-row");
+        if (row) removeAccountAnimated(btn.dataset.dropName, row);
       });
     });
   }
@@ -145,11 +146,16 @@
     }[c]));
   }
 
-  async function switchTo(acc) {
+  async function switchTo(acc, captchaToken) {
     if (!acc || !acc.token) return;
     msg("正在切到 " + acc.name + "…", "");
+    const inModal = !!(pendingSwitch && $("cap-modal") && $("cap-modal").classList.contains("open"));
+    const modalMsg = $("capm-msg");
+    if (inModal && modalMsg) { modalMsg.textContent = "正在切换…"; modalMsg.className = "acc-msg"; }
     try {
-      const data = await api("/api/account/switch", { token: acc.token });
+      const body = { token: acc.token };
+      if (captchaToken) body.captcha_token = captchaToken;
+      const data = await api("/api/account/switch", body);
       setToken(data.token);
       setName(data.name);
       saveAccount(data);
@@ -157,10 +163,12 @@
       if (window.MC && MC.applyTheme) MC.applyTheme();
       msg("已经切到 " + data.name, "ok");
       toast("已切换到 <b>" + esc(data.name) + "</b>");
+      if (inModal) closeModal();
     } catch (e) {
       // 401 之外（服务器挂了、断网）照旧只是提示一下
       if (e.status === 401) {
         // 这枚令牌真被注销过了：就地展开登录表单、名字已填好，输一次密码就能接着用
+        if (inModal) closeModal();
         const list = readAccounts();
         const idx = list.findIndex((a) => (a.name || "").toLowerCase() === (acc.name || "").toLowerCase());
         if (idx >= 0) { list[idx].stale = true; writeAccounts(list); }
@@ -171,8 +179,14 @@
       }
       const text = e.message || "切换失败";
       msg(text, "err");
-      toast("切换没成功：" + esc(text) + "（服务要是旧版本，重开一下「启动网页.bat」）", 6000);
-      renderSwitch();
+      if (inModal && modalMsg) {
+        modalMsg.textContent = text;
+        modalMsg.className = "acc-msg err";
+        capModal.reset("这次验证没通过，重新拖一次");
+      } else {
+        toast("切换没成功：" + esc(text) + "（服务要是旧版本，重开一下「启动网页.bat」）", 6000);
+        renderSwitch();
+      }
     }
   }
 
@@ -226,14 +240,10 @@
     btn.addEventListener("click", () => applyMode(btn.dataset.tab));
   });
 
-  /* ---------------- 滑块人机验证（原生 Canvas，零依赖） ----------------
+/* ---------------- 滑块人机验证（原生 Canvas，零依赖） ----------------
      前端只负责如实上报：拖到最右、耗时多少；判定全部在服务端做：
-     耗时 <200ms 判机器人、口令绑 IP + 会话、3 分钟过期、只能用一次。 */
-  const CAP = {
-    id: "", token: "", ok: false, verifying: false, err: false,
-    canvas: null, ctx: null, wrap: null, dpr: 1,
-    w: 0, h: 44, knob: 46, x: 0, max: 0, dragging: false, t0: 0,
-  };
+     耗时 <200ms 判机器人、口令绑 IP + 会话、3 分钟过期、只能用一次。
+     登录卡里一个、切换账号的小弹窗里一个，所以做成工厂，两边各来一份。 */
 
   const ADMIN_NAME = "maestrocore";
   const CAP_HINT = "按住方块，拖到最右边";
@@ -281,233 +291,421 @@
     ctx.closePath();
   }
 
-  function capTip(text, kind) {
-    const el = $("cap-tip");
-    if (!el) return;
-    el.textContent = text;
-    el.style.color = kind === "err" ? "#d14343" : (kind === "ok" ? "var(--mc-accent)" : "");
-  }
+  function sleep(ms) { return new Promise((r) => setTimeout(r, Math.max(0, ms | 0))); }
 
-  function capSyncBtn() {
-    const btn = $("btn-go");
-    if (!btn) return;
-    const needCaptcha = !isAdminName($("username") ? $("username").value : "");
-    btn.disabled = needCaptcha && !CAP.ok;
-  }
+  function makeSlider(cfg) {
+    const conf = cfg || {};
+    const sel = conf.ids || {};
+    const DEFAULT_HINT = conf.defaultHint || CAP_HINT;
+    const S = {
+      id: "", token: "", ok: false, verifying: false, err: false,
+      canvas: null, ctx: null, wrap: null, tipEl: null, dpr: 1,
+      w: 0, h: 44, knob: 46, x: 0, max: 0, dragging: false, t0: 0,
+    };
 
-  function capResize() {
-    if (!CAP.canvas || !CAP.wrap) return;
-    const cssW = Math.max(240, CAP.wrap.clientWidth || 300);
-    CAP.dpr = Math.min(2, window.devicePixelRatio || 1);
-    CAP.w = cssW;
-    CAP.canvas.width = Math.round(cssW * CAP.dpr);
-    CAP.canvas.height = Math.round(CAP.h * CAP.dpr);
-    CAP.canvas.style.height = CAP.h + "px";
-    CAP.max = Math.max(0, cssW - CAP.knob);
-    if (CAP.ok) CAP.x = CAP.max;
-    else if (CAP.x > CAP.max) CAP.x = CAP.max;
-  }
+    function tip(text, kind) {
+      if (!S.tipEl) return;
+      S.tipEl.textContent = text;
+      S.tipEl.style.color = kind === "err" ? "#d14343" : (kind === "ok" ? "var(--mc-accent)" : "");
+    }
 
-  function capDraw() {
-    const ctx = CAP.ctx;
-    if (!ctx) return;
-    const accent = cssVar("--mc-accent", "#3b6cff");
-    const muted = cssVar("--mc-text-muted", "#8b909c");
-    const surface = cssVar("--mc-surface", "#ffffff");
-    const line = cssVar("--mc-line", "#e6e7ec");
-    ctx.setTransform(CAP.dpr, 0, 0, CAP.dpr, 0, 0);
-    ctx.clearRect(0, 0, CAP.w, CAP.h);
+    function sync() { if (conf.onSync) { try { conf.onSync(S); } catch (_) {} } }
 
-    // 底轨
-    roundRect(ctx, 0.5, 0.5, CAP.w - 1, CAP.h - 1, 11);
-    ctx.fillStyle = withAlpha(surface, 0.35);
-    ctx.fill();
+    function resize() {
+      if (!S.canvas || !S.wrap) return;
+      const cssW = Math.max(200, S.wrap.clientWidth || 260);
+      S.dpr = Math.min(2, window.devicePixelRatio || 1);
+      S.w = cssW;
+      S.canvas.width = Math.round(cssW * S.dpr);
+      S.canvas.height = Math.round(S.h * S.dpr);
+      S.canvas.style.height = S.h + "px";
+      S.max = Math.max(0, cssW - S.knob);
+      if (S.ok) S.x = S.max;
+      else if (S.x > S.max) S.x = S.max;
+    }
 
-    // 已拖过的进度
-    if (CAP.x > 0) {
-      roundRect(ctx, 0.5, 0.5, CAP.x + CAP.knob, CAP.h - 1, 11);
-      ctx.fillStyle = withAlpha(accent, CAP.ok ? 0.24 : 0.14);
+    function draw() {
+      const ctx = S.ctx;
+      if (!ctx) return;
+      const accent = cssVar("--mc-accent", "#3b6cff");
+      const muted = cssVar("--mc-text-muted", "#8b909c");
+      const surface = cssVar("--mc-surface", "#ffffff");
+      const line = cssVar("--mc-line", "#e6e7ec");
+      ctx.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
+      ctx.clearRect(0, 0, S.w, S.h);
+
+      // 底轨
+      roundRect(ctx, 0.5, 0.5, S.w - 1, S.h - 1, 11);
+      ctx.fillStyle = withAlpha(surface, 0.35);
       ctx.fill();
-    }
 
-    // 提示文字
-    ctx.fillStyle = CAP.ok ? accent : muted;
-    ctx.font = "13px -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(CAP.ok ? "验证通过" : (CAP.err ? "再拖一次" : CAP_HINT),
-                 CAP.w / 2 + CAP.knob / 4, CAP.h / 2 + 0.5);
-
-    // 滑块
-    roundRect(ctx, CAP.x + 3, 3, CAP.knob - 6, CAP.h - 6, 9);
-    ctx.fillStyle = CAP.ok ? accent : surface;
-    ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = CAP.ok ? accent : withAlpha(line, 1);
-    ctx.stroke();
-
-    // 滑块上的箭头
-    ctx.fillStyle = CAP.ok ? "#fff" : accent;
-    ctx.font = "600 15px -apple-system, 'Segoe UI', sans-serif";
-    ctx.fillText(CAP.ok ? "✓" : "›››", CAP.x + CAP.knob / 2, CAP.h / 2 + 0.5);
-  }
-
-  async function capIssue() {
-    try {
-      const d = await api("/api/captcha/issue", {});
-      CAP.id = d.id || "";
-      if (!CAP.id) capTip("验证题没发出来，点一下滑块重试", "err");
-    } catch (e) {
-      CAP.id = "";
-      capTip("验证题没发出来，检查一下网络再点滑块", "err");
-    }
-  }
-
-  async function capVerify(elapsed) {
-    if (CAP.verifying) return;
-    CAP.verifying = true;
-    capTip("正在校验…", "");
-    try {
-      const d = await api("/api/captcha/verify", {
-        id: CAP.id,
-        elapsed_ms: Math.round(elapsed),
-        done: true,
-      });
-      CAP.token = d.captcha_token || "";
-      CAP.ok = !!CAP.token;
-      CAP.err = false;
-      CAP.x = CAP.max;
-      if (CAP.wrap) {
-        CAP.wrap.classList.remove("err");
-        CAP.wrap.classList.add("ok");
-        CAP.wrap.dataset.lock = "1";
+      // 已拖过的进度
+      if (S.x > 0) {
+        roundRect(ctx, 0.5, 0.5, S.x + S.knob, S.h - 1, 11);
+        ctx.fillStyle = withAlpha(accent, S.ok ? 0.24 : 0.14);
+        ctx.fill();
       }
-      capTip("验证通过，可以提交了", "ok");
-    } catch (e) {
-      CAP.ok = false;
-      CAP.token = "";
-      CAP.err = true;
-      CAP.x = 0;
-      if (CAP.wrap) {
-        CAP.wrap.classList.remove("ok");
-        CAP.wrap.classList.add("err");
-        CAP.wrap.dataset.lock = "";
+
+      // 提示文字
+      ctx.fillStyle = S.ok ? accent : muted;
+      ctx.font = "13px -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(S.ok ? "验证通过" : (S.err ? "再拖一次" : CAP_HINT),
+                   S.w / 2 + S.knob / 4, S.h / 2 + 0.5);
+
+      // 滑块
+      roundRect(ctx, S.x + 3, 3, S.knob - 6, S.h - 6, 9);
+      ctx.fillStyle = S.ok ? accent : surface;
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = S.ok ? accent : withAlpha(line, 1);
+      ctx.stroke();
+
+      // 滑块上的箭头
+      ctx.fillStyle = S.ok ? "#fff" : accent;
+      ctx.font = "600 15px -apple-system, 'Segoe UI', sans-serif";
+      ctx.fillText(S.ok ? "✓" : "›››", S.x + S.knob / 2, S.h / 2 + 0.5);
+    }
+
+    async function issue() {
+      try {
+        const d = await api("/api/captcha/issue", {});
+        S.id = d.id || "";
+        if (!S.id) tip("验证题没发出来，点一下滑块重试", "err");
+      } catch (e) {
+        S.id = "";
+        tip("验证题没发出来，检查一下网络再点滑块", "err");
       }
-      capTip(e.message || "验证没通过，重新拖一次", "err");
-      capIssue();
-    } finally {
-      CAP.verifying = false;
-      capDraw();
-      capSyncBtn();
     }
-  }
 
-  function capReset(hint) {
-    CAP.ok = false;
-    CAP.token = "";
-    CAP.err = false;
-    CAP.x = 0;
-    CAP.dragging = false;
-    if (CAP.wrap) {
-      CAP.wrap.classList.remove("ok", "err");
-      CAP.wrap.dataset.lock = "";
+    async function verify(elapsed) {
+      if (S.verifying) return;
+      S.verifying = true;
+      tip("正在校验…", "");
+      try {
+        const d = await api("/api/captcha/verify", {
+          id: S.id,
+          elapsed_ms: Math.round(elapsed),
+          done: true,
+        });
+        S.token = d.captcha_token || "";
+        S.ok = !!S.token;
+        S.err = false;
+        S.x = S.max;
+        if (S.wrap) {
+          S.wrap.classList.remove("err");
+          S.wrap.classList.add("ok");
+          S.wrap.dataset.lock = "1";
+        }
+        tip(conf.passTip || "验证通过", "ok");
+      } catch (e) {
+        S.ok = false;
+        S.token = "";
+        S.err = true;
+        S.x = 0;
+        if (S.wrap) {
+          S.wrap.classList.remove("ok");
+          S.wrap.classList.add("err");
+          S.wrap.dataset.lock = "";
+        }
+        tip(e.message || "验证没通过，重新拖一次", "err");
+        issue();
+      } finally {
+        S.verifying = false;
+        draw();
+        sync();
+        if (S.ok && conf.onPass) { try { conf.onPass(S.token); } catch (_) {} }
+      }
     }
-    capTip(hint || CAP_HINT, "");
-    capDraw();
-    capSyncBtn();
-    capIssue();
-  }
 
-  function capPosFromEvent(e) {
-    const rect = CAP.canvas.getBoundingClientRect();
-    const x = (e.clientX - rect.left) - CAP.knob / 2;
-    return Math.max(0, Math.min(CAP.max, x));
-  }
-
-  function capDown(e) {
-    if (CAP.ok || CAP.verifying) return;
-    e.preventDefault();
-    CAP.dragging = true;
-    CAP.err = false;
-    CAP.t0 = performance.now();
-    CAP.x = capPosFromEvent(e);
-    if (CAP.wrap) CAP.wrap.classList.remove("err");
-    try { CAP.canvas.setPointerCapture(e.pointerId); } catch (_) { /* 老浏览器没有也行 */ }
-    capTip(CAP_HINT, "");
-    capDraw();
-  }
-
-  function capMove(e) {
-    if (!CAP.dragging) return;
-    e.preventDefault();
-    CAP.x = capPosFromEvent(e);
-    capDraw();
-  }
-
-  function capUp(e) {
-    if (!CAP.dragging) return;
-    CAP.dragging = false;
-    try { CAP.canvas.releasePointerCapture(e.pointerId); } catch (_) { /* ignore */ }
-    const elapsed = performance.now() - CAP.t0;
-    if (CAP.x < CAP.max - 2) {
-      CAP.x = 0;
-      CAP.err = true;
-      capTip("要拖到最右边才放行，再试一次", "err");
-      capDraw();
-      return;
+    function reset(hint) {
+      S.ok = false;
+      S.token = "";
+      S.err = false;
+      S.x = 0;
+      S.dragging = false;
+      if (S.wrap) {
+        S.wrap.classList.remove("ok", "err");
+        S.wrap.dataset.lock = "";
+      }
+      tip(hint || DEFAULT_HINT, "");
+      draw();
+      sync();
+      issue();
     }
-    // 拖得太快：脚本的特征，前端先拦一道，服务端还会再拦一次
-    if (elapsed < 200) {
-      CAP.x = 0;
-      CAP.err = true;
-      if (CAP.wrap) CAP.wrap.classList.add("err");
-      capTip("拖得太快了，按正常速度再拖一次", "err");
-      capDraw();
-      capIssue();
-      return;
-    }
-    capVerify(elapsed);
-  }
 
-  /* 键盘也能过：按住 → 键推过去；同样要 ≥200ms 才算人 */
-  function capKey(e) {
-    if (CAP.ok || CAP.verifying) return;
-    if (e.key !== "ArrowRight" && e.key !== "End") return;
-    e.preventDefault();
-    if (CAP.x === 0) CAP.t0 = performance.now();
-    CAP.x = e.key === "End" ? CAP.max : Math.min(CAP.max, CAP.x + 28);
-    capDraw();
-    if (CAP.x >= CAP.max - 2) {
-      const elapsed = performance.now() - CAP.t0;
-      if (elapsed < 200) {
-        CAP.x = 0;
-        CAP.err = true;
-        capTip("按得太急了，再按几下 → 键", "err");
-        capDraw();
+    function posFrom(e) {
+      const rect = S.canvas.getBoundingClientRect();
+      const x = (e.clientX - rect.left) - S.knob / 2;
+      return Math.max(0, Math.min(S.max, x));
+    }
+
+    function onDown(e) {
+      if (S.ok || S.verifying) return;
+      e.preventDefault();
+      S.dragging = true;
+      S.err = false;
+      S.t0 = performance.now();
+      S.x = posFrom(e);
+      if (S.wrap) S.wrap.classList.remove("err");
+      try { S.canvas.setPointerCapture(e.pointerId); } catch (_) { /* 老浏览器没有也行 */ }
+      tip(CAP_HINT, "");
+      draw();
+    }
+
+    function onMove(e) {
+      if (!S.dragging) return;
+      e.preventDefault();
+      S.x = posFrom(e);
+      draw();
+    }
+
+    function onUp(e) {
+      if (!S.dragging) return;
+      S.dragging = false;
+      try { S.canvas.releasePointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+      const elapsed = performance.now() - S.t0;
+      if (S.x < S.max - 2) {
+        S.x = 0;
+        S.err = true;
+        tip("要拖到最右边才放行，再试一次", "err");
+        draw();
         return;
       }
-      capVerify(elapsed);
+      // 拖得太快：脚本的特征，前端先拦一道，服务端还会再拦一次
+      if (elapsed < 200) {
+        S.x = 0;
+        S.err = true;
+        if (S.wrap) S.wrap.classList.add("err");
+        tip("拖得太快了，按正常速度再拖一次", "err");
+        draw();
+        issue();
+        return;
+      }
+      verify(elapsed);
     }
+
+    /* 键盘也能过：按住 → 键推过去；同样要 ≥200ms 才算人 */
+    function onKey(e) {
+      if (S.ok || S.verifying) return;
+      if (e.key !== "ArrowRight" && e.key !== "End") return;
+      e.preventDefault();
+      if (S.x === 0) S.t0 = performance.now();
+      S.x = e.key === "End" ? S.max : Math.min(S.max, S.x + 28);
+      draw();
+      if (S.x >= S.max - 2) {
+        const elapsed = performance.now() - S.t0;
+        if (elapsed < 200) {
+          S.x = 0;
+          S.err = true;
+          tip("按得太急了，再按几下 → 键", "err");
+          draw();
+          return;
+        }
+        verify(elapsed);
+      }
+    }
+
+    function init() {
+      S.wrap = $(sel.wrap);
+      S.canvas = $(sel.canvas);
+      S.tipEl = sel.tip ? $(sel.tip) : null;
+      if (!S.canvas || !S.wrap) return;
+      S.ctx = S.canvas.getContext("2d");
+      resize();
+      draw();
+      window.addEventListener("resize", () => { resize(); draw(); });
+      S.canvas.addEventListener("pointerdown", onDown);
+      S.canvas.addEventListener("pointermove", onMove);
+      S.canvas.addEventListener("pointerup", onUp);
+      S.canvas.addEventListener("pointercancel", onUp);
+      S.canvas.addEventListener("keydown", onKey);
+      // 点了没反应（比如题没发下来）：点一下空白处重发
+      S.wrap.addEventListener("click", (e) => {
+        if (e.target === S.canvas) return;
+        if (!S.ok) issue();
+      });
+    }
+
+    return { state: S, init, reset, draw, resize, issue, sync };
   }
 
-  function capInit() {
-    CAP.wrap = $("cap-wrap");
-    CAP.canvas = $("cap-canvas");
-    if (!CAP.canvas || !CAP.wrap) return;
-    CAP.ctx = CAP.canvas.getContext("2d");
-    capResize();
-    capDraw();
-    window.addEventListener("resize", () => { capResize(); capDraw(); });
-    CAP.canvas.addEventListener("pointerdown", capDown);
-    CAP.canvas.addEventListener("pointermove", capMove);
-    CAP.canvas.addEventListener("pointerup", capUp);
-    CAP.canvas.addEventListener("pointercancel", capUp);
-    CAP.canvas.addEventListener("keydown", capKey);
-    // 点了没反应（比如题没发下来）：点一下空白处重发
-    CAP.wrap.addEventListener("click", (e) => {
-      if (e.target === CAP.canvas) return;
-      if (!CAP.ok) capIssue();
+  /* 登录卡里的那块：没拖完就不让点登录（管理员名字走白名单，直接放行） */
+  const capLogin = makeSlider({
+    ids: { canvas: "cap-canvas", wrap: "cap-wrap", tip: "cap-tip" },
+    passTip: "验证通过，可以提交了",
+    onSync(S) {
+      const btn = $("btn-go");
+      if (!btn) return;
+      const need = !isAdminName($("username") ? $("username").value : "");
+      btn.disabled = need && !S.ok;
+    },
+  });
+
+  /* 切换账号小弹窗里的那块：验过了就直接去切 */
+  const capModal = makeSlider({
+    ids: { canvas: "capm-canvas", wrap: "capm-wrap", tip: "capm-tip" },
+    passTip: "验证通过，正在切换…",
+    defaultHint: "拖到底松手就切，不用再点确定",
+    onPass() { runPendingSwitch(); },
+  });
+
+  const capReset = (hint) => capLogin.reset(hint);
+  const capSyncBtn = () => capLogin.sync();
+  function capInit() { capLogin.init(); capModal.init(); }
+
+  /* ---------------- 切换账号：一个小弹窗 + 滑块，不动密码 ---------------- */
+  let pendingSwitch = null;
+
+  function modalEl() { return $("cap-modal"); }
+
+  function openModal() {
+    const m = modalEl();
+    if (!m) return;
+    m.style.display = "";
+    m.setAttribute("aria-hidden", "false");
+    // 下一帧再加 open，过渡才有起点
+    requestAnimationFrame(() => m.classList.add("open"));
+  }
+
+  /* 当前账号已经从本机摘掉了：连服务端的 cookie 一起清，否则刷新还会自动登回来 */
+  async function killSession() {
+    try { await api("/api/account/logout", {}); } catch (e) { /* 网络不通也照走，至少本地清掉 */ }
+    setToken("");
+    setName("");
+    location.reload();
+  }
+
+  function closeModal() {
+    const m = modalEl();
+    pendingSwitch = null;
+    if (!m) return;
+    m.classList.remove("open");
+    m.setAttribute("aria-hidden", "true");
+    setTimeout(() => {
+      if (!m.classList.contains("open")) m.style.display = "none";
+    }, 280);
+  }
+
+  function askSwitch(acc, opts) {
+    if (!acc || !acc.token) return;
+    const auto = !!(opts && opts.auto);
+    pendingSwitch = { acc: acc, auto: auto };
+    const t = $("capm-title");
+    const s = $("capm-sub");
+    const mm = $("capm-msg");
+    if (t) t.textContent = (auto ? "接着登 " : "切换到 ") + acc.name;
+    if (s) s.textContent = auto
+      ? "刚把这个号从本机列表里移除了，顺手帮你登进另一个"
+      : "换个身份不用输密码，拖一下滑块确认是你本人";
+    if (mm) mm.textContent = "";
+    openModal();
+    // 弹窗刚 display 出来，宽度要等一帧才拿得到，晚一点再量
+    requestAnimationFrame(() => {
+      capModal.resize();
+      capModal.reset();
+      try { capModal.state.canvas.focus(); } catch (_) {}
     });
+  }
+
+  async function runPendingSwitch() {
+    const p = pendingSwitch;
+    if (!p) return;
+    const cancelBtn = $("capm-cancel");
+    if (cancelBtn) cancelBtn.disabled = true;
+    await switchTo(p.acc, capModal.state.token);
+    if (cancelBtn) cancelBtn.disabled = false;
+  }
+
+  (function bindModal() {
+    const m = modalEl();
+    if (!m) return;
+    const cancel = $("capm-cancel");
+    const quit = () => {
+      const wasAuto = !!(pendingSwitch && pendingSwitch.auto);
+      closeModal();
+      // 当前账号刚被移除，又不想登另一个 → 真退出回登录页
+      if (wasAuto) killSession();
+    };
+    if (cancel) cancel.addEventListener("click", quit);
+    const mask = m.querySelector(".capm-mask");
+    if (mask) mask.addEventListener("click", quit);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && m.classList.contains("open")) quit();
+    });
+  })();
+
+  /* ---------------- 移除账号：向中间收掉 + 下面那行往上挤 ---------------- */
+  let removing = false;
+
+  async function removeAccountAnimated(name, row) {
+    if (removing || !row) return;
+    const list = readAccounts();
+    const acc = list.find((a) => (a.name || "").toLowerCase() === String(name || "").toLowerCase());
+    if (!acc) { renderSwitch(); return; }
+    removing = true;
+    const host = $("switch-list");
+    const noAnim = document.documentElement.getAttribute("data-anim") === "off";
+
+    try {
+      if (!noAnim && host && row.animate) {
+        const rect = row.getBoundingClientRect();
+        const cs = getComputedStyle(row);
+        const padT = parseFloat(cs.paddingTop) || 0;
+        const padB = parseFloat(cs.paddingBottom) || 0;
+        const gap = 8;
+
+        // 直接在真身上收缩：盒子一点点塌下去，下面的行被布局推着往上走，
+        // 卡片高度和底下那句提示一起平滑上移，不会出现“行压住提示”的错位
+        row.style.pointerEvents = "none";
+        row.style.overflow = "hidden";
+        const anim = row.animate([
+          {
+            height: rect.height + "px",
+            paddingTop: padT + "px", paddingBottom: padB + "px",
+            marginBottom: "0px", opacity: 1, transform: "scaleX(1)", offset: 0,
+          },
+          {
+            height: rect.height * 0.55 + "px",
+            paddingTop: padT * 0.5 + "px", paddingBottom: padB * 0.5 + "px",
+            opacity: 0.55, transform: "scaleX(.66)", offset: 0.5,
+          },
+          {
+            height: "0px", paddingTop: "0px", paddingBottom: "0px",
+            marginBottom: -gap + "px", opacity: 0, transform: "scaleX(.02)", offset: 1,
+          },
+        ], {
+          duration: 460,
+          easing: "cubic-bezier(.38,.06,.2,1)",
+          fill: "forwards",
+        });
+
+        await sleep(620);
+        try { anim.cancel(); } catch (e) { /* ignore */ }
+      } else {
+        row.style.display = "none";
+      }
+
+      // 落库：按名字精确摘掉这一条，不再用下标，避免删错人
+      const low = String(name || "").toLowerCase();
+      writeAccounts(readAccounts().filter((a) => (a.name || "").toLowerCase() !== low));
+      toast("已从本机移除 <b>" + esc(name || "") + "</b>");
+
+      const isCur = low === currentName().toLowerCase();
+      const rest = readAccounts();
+      if (isCur) {
+        setToken("");
+        setName("");
+        renderSwitch();
+        if (rest.length) askSwitch(rest[0], { auto: true });   // 当前这个没了，直接接着登另一个
+        else killSession();
+      } else {
+        renderSwitch();
+      }
+    } finally {
+      removing = false;
+    }
   }
     $("btn-go").addEventListener("click", async () => {
     const username = $("username").value.trim();
@@ -516,14 +714,14 @@
     if (!password) { msg("先填密码", "err"); return; }
     // 管理员账号走白名单：不用拖滑块，服务端也认这个名字
     const adminName = isAdminName(username);
-    if (!adminName && !CAP.ok) {
+    if (!adminName && !capLogin.state.ok) {
       msg("先把下面的滑块拖到最右边完成验证", "err");
-      try { CAP.canvas.focus(); } catch (e) { /* ignore */ }
+      try { capLogin.state.canvas.focus(); } catch (e) { /* ignore */ }
       return;
     }
     const path = mode === "login" ? "/api/account/login" : "/api/account/register";
     const body = { username, password };
-    if (!adminName) body.captcha_token = CAP.token;
+    if (!adminName) body.captcha_token = capLogin.state.token;
     const btn = $("btn-go");
     btn.disabled = true;
     try {

@@ -42,14 +42,56 @@
   box-shadow:0 0 0 3px color-mix(in srgb, var(--mc-accent) 14%, transparent);
 }
 .cap-wrap.err { border-color:#d14343; }
-#cap-canvas {
+#cap-canvas, #capm-canvas {
   display:block; width:100%; height:44px; touch-action:none; cursor:grab;
   outline:none; -webkit-tap-highlight-color:transparent;
 }
-#cap-canvas:active { cursor:grabbing; }
-#cap-canvas:focus-visible { box-shadow:0 0 0 3px color-mix(in srgb, var(--mc-accent) 26%, transparent); }
-.cap-wrap.ok #cap-canvas, .cap-wrap[data-lock="1"] #cap-canvas { cursor:default; }
+#cap-canvas:active, #capm-canvas:active { cursor:grabbing; }
+#cap-canvas:focus-visible, #capm-canvas:focus-visible { box-shadow:0 0 0 3px color-mix(in srgb, var(--mc-accent) 26%, transparent); }
+.cap-wrap.ok #cap-canvas, .cap-wrap[data-lock="1"] #cap-canvas,
+.cap-wrap.ok #capm-canvas, .cap-wrap[data-lock="1"] #capm-canvas { cursor:default; }
 .btn-primary[disabled] { opacity:.55; cursor:not-allowed; filter:none; }
+
+/* 切换账号的小验证弹窗：只做验证，不碰密码 */
+#cap-modal { position:fixed; inset:0; z-index:9998; display:flex; align-items:center; justify-content:center; padding:18px; }
+#cap-modal .capm-mask {
+  position:absolute; inset:0;
+  background:color-mix(in srgb, var(--mc-text, #23252b) 26%, transparent);
+  -webkit-backdrop-filter:blur(3px); backdrop-filter:blur(3px);
+  opacity:0; transition:opacity .24s ease;
+}
+#cap-modal.open .capm-mask { opacity:1; }
+.capm-box {
+  position:relative; width:min(88vw, 340px); padding:18px 18px 14px; border-radius:20px;
+  color:var(--mc-text, #23252b);
+  background:color-mix(in srgb, var(--mc-surface, #fff) 90%, transparent);
+  -webkit-backdrop-filter:blur(22px) saturate(180%); backdrop-filter:blur(22px) saturate(180%);
+  border:1px solid color-mix(in srgb, var(--mc-text, #23252b) 12%, transparent);
+  box-shadow:0 20px 56px rgba(0,0,0,.28), inset 0 1px 0 color-mix(in srgb, var(--mc-text, #23252b) 8%, transparent);
+  opacity:0; transform:translateY(16px) scale(.93);
+  transition:opacity .22s ease, transform .3s cubic-bezier(.34,.06,.2,1);
+}
+#cap-modal.open .capm-box { opacity:1; transform:translateY(0) scale(1); }
+.capm-title { margin:0 0 6px; font-size:16.5px; letter-spacing:.2px; }
+.capm-title b { color:var(--mc-accent); }
+.capm-sub { margin:0 0 14px; font-size:12.5px; line-height:1.7; color:var(--mc-text-muted); }
+#cap-modal .acc-actions { margin-top:10px; }
+#cap-modal .acc-hint { margin-top:8px; }
+#cap-modal .acc-msg { margin-top:8px; min-height:18px; }
+
+/* 移除账号时钉在原位的那层“卡壳”：向中间夹 + 亮一下散掉 */
+.sw-ghost {
+  position:fixed; z-index:9997; pointer-events:none; margin:0;
+  box-sizing:border-box; transform-origin:center center;
+}
+.sw-ghost.is-dissolving {
+  box-shadow:0 0 0 2px color-mix(in srgb, var(--mc-accent) 55%, transparent),
+             0 8px 26px color-mix(in srgb, var(--mc-accent) 26%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .capm-box, #cap-modal .capm-mask { transition-duration:.01ms; }
+}
 
 .acc-who { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
 .acc-who .avatar {
@@ -215,7 +257,7 @@ body.mc-guest .nav-right { display:none; }
   </div>
 
   <div class="card" id="card-switch" style="display:none">
-    <div class="card-head"><h2>本机账号</h2><span class="hint">登过的都记着，点一下就能切，不用再输密码</span></div>
+    <div class="card-head"><h2>本机账号</h2><span class="hint">登过的都记着，点一下就能切；切换时拖一下滑块，不用再输密码</span></div>
     <div class="acc-switch-list" id="switch-list"></div>
     <p class="acc-hint">切换只换当前身份，历史记录和主题都跟着各账号走；令牌失效的那条会标出来，重新登一次就行。</p>
   </div>
@@ -223,10 +265,25 @@ body.mc-guest .nav-right { display:none; }
   <footer class="foot">MaestroCore · 账号只存在这台服务器上<a class="beian" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">陕ICP备2026037202号-1</a></footer>
 </div>
 
+  <!-- 切换账号验证：一个小弹窗，只拖滑块，不输密码 -->
+  <div id="cap-modal" aria-hidden="true" style="display:none">
+    <div class="capm-mask"></div>
+    <div class="capm-box" role="dialog" aria-modal="true" aria-labelledby="capm-title">
+      <h3 class="capm-title" id="capm-title">切换账号</h3>
+      <p class="capm-sub" id="capm-sub">换个身份不用输密码，拖一下滑块确认是你本人</p>
+      <div class="cap-wrap" id="capm-wrap">
+        <canvas id="capm-canvas" width="600" height="88" tabindex="0" aria-label="滑块验证：把方块拖到最右边"></canvas>
+      </div>
+      <p class="acc-hint" id="capm-tip">按住方块，拖到最右边</p>
+      <p class="acc-msg" id="capm-msg"></p>
+      <div class="acc-actions"><button class="btn-ghost" id="capm-cancel" type="button">算了</button></div>
+    </div>
+  </div>
+
 <script src="assets/island.js?v=1248"></script>
 <script src="assets/notice.js?v=1242"></script>
 <script src="assets/app.js?v=1257"></script>
-<script src="assets/account.js?v=1246"></script>
+<script src="assets/account.js?v=1247"></script>
 </body>
 </html>
 
