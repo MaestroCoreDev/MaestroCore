@@ -114,6 +114,122 @@ _presence = {}
 _presence_lock = threading.Lock()
 PRESENCE_ONLINE = 150          # 150 秒内有心跳算在线（心跳 40 秒一次，留够余量）
 
+# ---------------- 登录/注册：滑块人机验证 + IP 限流 ----------------
+# 全部放在内存里，不引第三方库、不依赖 Redis；服务重启就清空（本来就是短时数据）。
+CAPTCHA_TTL = 180              # 一次性验证口令有效期：3 分钟
+CAPTCHA_MIN_MS = 200           # 拖拽耗时低于这个数，判定是脚本，直接拒
+CAPTCHA_MAX_PENDING = 4000     # 待验证的滑块最多留这么多，防止被刷爆内存
+LOGIN_RATE_MAX = 5             # 同一 IP 每分钟最多几次登录/注册
+LOGIN_RATE_WINDOW = 60
+SID_COOKIE = "mc_sid"          # 会话号：没登录也有一个，用来把验证口令绑到这台设备
+
+_captcha_lock = threading.Lock()
+_captcha_challenges = {}       # challenge_id -> {"ip","sid","ts"}
+_captcha_tokens = {}           # captcha_token -> {"ip","sid","ts"}
+_rate_lock = threading.Lock()
+_rate_hits = {}                # ip -> [时间戳, ...]
+
+
+def _prune_captcha(now):
+    """清掉过期的滑块和口令；顺手拦一下内存疯长。"""
+    for cid in [k for k, v in _captcha_challenges.items() if now - v["ts"] > CAPTCHA_TTL]:
+        _captcha_challenges.pop(cid, None)
+    for tok in [k for k, v in _captcha_tokens.items() if now - v["ts"] > CAPTCHA_TTL]:
+        _captcha_tokens.pop(tok, None)
+    if len(_captcha_challenges) > CAPTCHA_MAX_PENDING:
+        for cid, _ in sorted(_captcha_challenges.items(), key=lambda kv: kv[1]["ts"])[:500]:
+            _captcha_challenges.pop(cid, None)
+
+
+def _captcha_issue(ip, sid):
+    """发一道滑块题。真正的人机判断在 verify：前端必须拖到最右 + 耗时够长。"""
+    now = time.time()
+    cid = secrets.token_hex(12)
+    with _captcha_lock:
+        _prune_captcha(now)
+        _captcha_challenges[cid] = {"ip": ip, "sid": sid, "ts": now}
+    return {"id": cid, "ttl": CAPTCHA_TTL, "min_ms": CAPTCHA_MIN_MS}
+
+
+def _captcha_verify(cid, ip, sid, elapsed_ms, done):
+    """校验一道滑块题；通过就发一次性口令（绑 IP + 会话，3 分钟，只能用一次）。"""
+    now = time.time()
+    cid = (cid or "").strip()
+    if not cid:
+        return {"ok": False, "msg": "缺少验证编号，刷新页面重试"}
+    try:
+        elapsed = int(elapsed_ms)
+    except (TypeError, ValueError):
+        elapsed = 0
+    if not done:
+        return {"ok": False, "msg": "滑块没拖到最右边"}
+    if elapsed < CAPTCHA_MIN_MS:
+        return {"ok": False, "msg": "拖得太快了，慢一点再试一次"}
+    with _captcha_lock:
+        _prune_captcha(now)
+        item = _captcha_challenges.pop(cid, None)
+        if not item:
+            return {"ok": False, "msg": "验证已过期，重新拖一次滑块"}
+        if item["ip"] != ip or item["sid"] != sid:
+            return {"ok": False, "msg": "验证和本机对不上，刷新一下页面"}
+        token = secrets.token_hex(16)
+        _captcha_tokens[token] = {"ip": ip, "sid": sid, "ts": now}
+    return {"ok": True, "captcha_token": token, "ttl": CAPTCHA_TTL}
+
+
+def _captcha_consume(token, ip, sid):
+    """登录/注册时核销口令：不存在、过期、对不上 IP/会话、用过第二次，全按无效处理。"""
+    now = time.time()
+    token = (token or "").strip()
+    if not token:
+        return False, "请先完成滑块验证"
+    with _captcha_lock:
+        _prune_captcha(now)
+        item = _captcha_tokens.pop(token, None)   # pop：用一次就作废
+        if not item:
+            return False, "验证已失效，请重新拖动滑块"
+        if now - item["ts"] > CAPTCHA_TTL:
+            return False, "验证已过期，请重新拖动滑块"
+        if item["ip"] != ip or item["sid"] != sid:
+            return False, "验证和本机对不上，请重新拖动滑块"
+    return True, ""
+
+
+def _rate_allow(ip):
+    """同一 IP 每 60 秒最多 5 次登录/注册；超了返回 False。"""
+    now = time.time()
+    with _rate_lock:
+        hits = [t for t in _rate_hits.get(ip, []) if now - t < LOGIN_RATE_WINDOW]
+        if len(hits) >= LOGIN_RATE_MAX:
+            _rate_hits[ip] = hits
+            return False
+        hits.append(now)
+        _rate_hits[ip] = hits
+        if len(_rate_hits) > 5000:      # 长期跑起来别让字典无限长
+            for k in [k for k, v in _rate_hits.items() if not v]:
+                _rate_hits.pop(k, None)
+    return True
+
+
+def _is_admin_name(username):
+    """管理员账号走白名单：不拖滑块、不受 IP 限流（否则自己都进不去）。"""
+    return (username or "").strip().lower() == accounts.ADMIN_NAME.lower()
+
+
+def _sid_of(handler):
+    """读会话号；没有就新发一个，返回 (sid, Set-Cookie 头或 None)。"""
+    ck = SimpleCookie()
+    try:
+        ck.load(handler.headers.get("Cookie") or "")
+    except Exception:  # noqa: BLE001
+        ck = SimpleCookie()
+    morsel = ck.get(SID_COOKIE)
+    sid = (morsel.value or "").strip() if morsel else ""
+    if len(sid) >= 16:
+        return sid, None
+    sid = secrets.token_hex(12)
+    return sid, f"{SID_COOKIE}={sid}; Path=/; Max-Age=86400; HttpOnly; SameSite=Lax"
+
 
 class _JobLog(io.TextIOBase):
     """把流水线的 print 实时喂给 /api/job，页面才能看到「第 1/2 页」「已识别 40%」。"""
@@ -1288,8 +1404,34 @@ class Handler(BaseHTTPRequestHandler):
                 "created": user.get("created"),
             })
 
+        if route == "/api/captcha/issue":
+            # 发一道滑块题：前端画出轨道，人拖到最右再回调 verify
+            ip = (self.client_address or ("",))[0]
+            sid, cookie = _sid_of(self)
+            extra = {"Set-Cookie": cookie} if cookie else None
+            return self._send(200, dict(_captcha_issue(ip, sid), ok=True), extra=extra)
+
+        if route == "/api/captcha/verify":
+            ip = (self.client_address or ("",))[0]
+            sid, cookie = _sid_of(self)
+            payload = self._body_json()
+            res = _captcha_verify(payload.get("id"), ip, sid,
+                                  payload.get("elapsed_ms"), payload.get("done"))
+            extra = {"Set-Cookie": cookie} if cookie else None
+            return self._send(200 if res.get("ok") else 403, res, extra=extra)
+
         if route == "/api/account/register":
             payload = self._body_json()
+            # 人机验证 + 限流（管理员白名单直接放行）
+            ip = (self.client_address or ("",))[0]
+            if not _is_admin_name(payload.get("username")):
+                if not _rate_allow(ip):
+                    return self._json({"ok": False, "msg": "操作过于频繁，请稍后再试",
+                                       "rate_limited": True}, 429)
+                ok, why = _captcha_consume(payload.get("captcha_token"),
+                                           ip, _sid_of(self)[0])
+                if not ok:
+                    return self._json({"ok": False, "msg": why, "need_captcha": True}, 403)
             try:
                 res = accounts.register(payload.get("username"), payload.get("password"),
                                      ip=(self.client_address or ("",))[0])
@@ -1301,6 +1443,16 @@ class Handler(BaseHTTPRequestHandler):
 
         if route == "/api/account/login":
             payload = self._body_json()
+            # 人机验证 + 限流（管理员白名单直接放行）
+            ip = (self.client_address or ("",))[0]
+            if not _is_admin_name(payload.get("username")):
+                if not _rate_allow(ip):
+                    return self._json({"ok": False, "msg": "操作过于频繁，请稍后再试",
+                                       "rate_limited": True}, 429)
+                ok, why = _captcha_consume(payload.get("captcha_token"),
+                                           ip, _sid_of(self)[0])
+                if not ok:
+                    return self._json({"ok": False, "msg": why, "need_captcha": True}, 403)
             try:
                 res = accounts.login(payload.get("username"), payload.get("password"),
                                   ip=(self.client_address or ("",))[0])

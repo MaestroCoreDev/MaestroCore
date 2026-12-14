@@ -30,6 +30,27 @@
 .acc-msg.ok { color:var(--mc-accent); }
 .acc-msg.err { color:#d14343; }
 
+/* 滑块人机验证：整块走主题变量，暗色/流光主题下不会蹦出白条 */
+.cap-wrap {
+  position:relative; border-radius:12px; overflow:hidden;
+  border:1px solid var(--mc-line, #e6e7ec);
+  background:var(--mc-surface-alt, rgba(255,255,255,.7));
+  transition:border-color .18s ease, box-shadow .18s ease;
+}
+.cap-wrap.ok {
+  border-color:var(--mc-accent);
+  box-shadow:0 0 0 3px color-mix(in srgb, var(--mc-accent) 14%, transparent);
+}
+.cap-wrap.err { border-color:#d14343; }
+#cap-canvas {
+  display:block; width:100%; height:44px; touch-action:none; cursor:grab;
+  outline:none; -webkit-tap-highlight-color:transparent;
+}
+#cap-canvas:active { cursor:grabbing; }
+#cap-canvas:focus-visible { box-shadow:0 0 0 3px color-mix(in srgb, var(--mc-accent) 26%, transparent); }
+.cap-wrap.ok #cap-canvas, .cap-wrap[data-lock="1"] #cap-canvas { cursor:default; }
+.btn-primary[disabled] { opacity:.55; cursor:not-allowed; filter:none; }
+
 .acc-who { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
 .acc-who .avatar {
   width:52px; height:52px; border-radius:26px; display:flex; align-items:center; justify-content:center;
@@ -149,6 +170,14 @@ body.mc-guest .nav-right { display:none; }
       <input id="password" type="password" maxlength="60" placeholder="至少 6 位" autocomplete="current-password">
     </div>
 
+    <div class="acc-field acc-captcha" id="cap-field">
+      <label for="cap-canvas">安全验证</label>
+      <div class="cap-wrap" id="cap-wrap">
+        <canvas id="cap-canvas" width="600" height="88" tabindex="0" aria-label="滑块验证：把方块拖到最右边"></canvas>
+      </div>
+      <p class="acc-hint" id="cap-tip">按住方块，拖到最右边</p>
+    </div>
+
     <div class="acc-actions">
       <button class="btn-primary" id="btn-go" type="button">登录</button>
       <button class="btn-ghost" id="btn-cancel-add" type="button" style="display:none">返回当前账号</button>
@@ -197,7 +226,7 @@ body.mc-guest .nav-right { display:none; }
 <script src="assets/island.js?v=1248"></script>
 <script src="assets/notice.js?v=1242"></script>
 <script src="assets/app.js?v=1257"></script>
-<script src="assets/account.js?v=1245"></script>
+<script src="assets/account.js?v=1246"></script>
 </body>
 </html>
 
