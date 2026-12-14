@@ -264,6 +264,28 @@
 
   /* 主题里的颜色可能是 #rgb / #rrggbb / rgb() / color-mix()，canvas 只吃前三种，
      所以统一换成 rgba；认不出的直接原样用，不至于画不出来。 */
+  let PAL = null;
+  let PAL_SIG = "";
+
+  /* 拖滑块时每一帧都会重画，主题色没必要每帧都去算一遍 getComputedStyle。
+     只在主题/玻璃样式变了之后重新取一次。 */
+  function palette() {
+    let sig = "";
+    try {
+      const r = document.documentElement;
+      sig = (r.getAttribute("data-theme") || "") + "|" + (r.getAttribute("data-glass") || "") + "|" + (r.className || "");
+    } catch (_) { sig = ""; }
+    if (PAL && PAL_SIG === sig) return PAL;
+    PAL_SIG = sig;
+    PAL = {
+      accent: cssVar("--mc-accent", "#3b6cff"),
+      muted: cssVar("--mc-text-muted", "#8b909c"),
+      surface: cssVar("--mc-surface", "#ffffff"),
+      line: cssVar("--mc-line", "#e6e7ec"),
+    };
+    return PAL;
+  }
+
   function withAlpha(color, alpha) {
     const c = String(color || "").trim();
     let m = c.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
@@ -330,10 +352,11 @@
     function draw() {
       const ctx = S.ctx;
       if (!ctx) return;
-      const accent = cssVar("--mc-accent", "#3b6cff");
-      const muted = cssVar("--mc-text-muted", "#8b909c");
-      const surface = cssVar("--mc-surface", "#ffffff");
-      const line = cssVar("--mc-line", "#e6e7ec");
+      const pal = palette();
+      const accent = pal.accent;
+      const muted = pal.muted;
+      const surface = pal.surface;
+      const line = pal.line;
       ctx.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
       ctx.clearRect(0, 0, S.w, S.h);
 
@@ -614,23 +637,24 @@
   async function runPendingSwitch() {
     const p = pendingSwitch;
     if (!p) return;
-    const cancelBtn = $("capm-cancel");
-    if (cancelBtn) cancelBtn.disabled = true;
+    const xBtn = $("capm-x");
+    if (xBtn) xBtn.disabled = true;
     await switchTo(p.acc, capModal.state.token);
-    if (cancelBtn) cancelBtn.disabled = false;
+    if (xBtn) xBtn.disabled = false;
   }
 
   (function bindModal() {
     const m = modalEl();
     if (!m) return;
-    const cancel = $("capm-cancel");
     const quit = () => {
       const wasAuto = !!(pendingSwitch && pendingSwitch.auto);
       closeModal();
       // 当前账号刚被移除，又不想登另一个 → 真退出回登录页
       if (wasAuto) killSession();
     };
-    if (cancel) cancel.addEventListener("click", quit);
+    // 右上角的叉、点空白遮罩、Esc，三条路都能关
+    const xBtn = $("capm-x");
+    if (xBtn) xBtn.addEventListener("click", quit);
     const mask = m.querySelector(".capm-mask");
     if (mask) mask.addEventListener("click", quit);
     document.addEventListener("keydown", (e) => {

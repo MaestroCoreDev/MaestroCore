@@ -57,7 +57,7 @@
 #cap-modal .capm-mask {
   position:absolute; inset:0;
   background:color-mix(in srgb, var(--mc-text, #23252b) 26%, transparent);
-  -webkit-backdrop-filter:blur(3px); backdrop-filter:blur(3px);
+  -webkit-backdrop-filter:blur(2px); backdrop-filter:blur(2px);
   opacity:0; transition:opacity .24s ease;
 }
 #cap-modal.open .capm-mask { opacity:1; }
@@ -65,13 +65,33 @@
   position:relative; width:min(88vw, 340px); padding:18px 18px 14px; border-radius:20px;
   color:var(--mc-text, #23252b);
   background:color-mix(in srgb, var(--mc-surface, #fff) 90%, transparent);
-  -webkit-backdrop-filter:blur(22px) saturate(180%); backdrop-filter:blur(22px) saturate(180%);
+  -webkit-backdrop-filter:blur(14px) saturate(150%); backdrop-filter:blur(14px) saturate(150%);
   border:1px solid color-mix(in srgb, var(--mc-text, #23252b) 12%, transparent);
   box-shadow:0 20px 56px rgba(0,0,0,.28), inset 0 1px 0 color-mix(in srgb, var(--mc-text, #23252b) 8%, transparent);
   opacity:0; transform:translateY(16px) scale(.93);
   transition:opacity .22s ease, transform .3s cubic-bezier(.34,.06,.2,1);
 }
 #cap-modal.open .capm-box { opacity:1; transform:translateY(0) scale(1); }
+/* 右上角那个叉：跟更新说明弹窗一个手感 */
+.capm-x {
+  position:absolute; top:12px; right:12px;
+  width:24px; height:24px; min-width:0; min-height:0; padding:0;
+  display:grid; place-items:center; line-height:0;
+  border-radius:50%;
+  border:1px solid color-mix(in srgb, var(--mc-text, #23252b) 18%, transparent);
+  background:transparent;
+  color:var(--mc-text-muted, #8a8d96);
+  cursor:pointer; -webkit-tap-highlight-color:transparent;
+  transition:border-color .16s ease, color .16s ease, background .16s ease;
+}
+.capm-x:hover {
+  border-color:color-mix(in srgb, var(--mc-text, #23252b) 40%, transparent);
+  color:var(--mc-text);
+  background:color-mix(in srgb, var(--mc-text, #23252b) 6%, transparent);
+}
+.capm-x:focus-visible { outline:none; box-shadow:0 0 0 3px color-mix(in srgb, var(--mc-accent) 30%, transparent); }
+.capm-x svg { display:block; }
+.capm-title { padding-right:26px; }
 .capm-title { margin:0 0 6px; font-size:16.5px; letter-spacing:.2px; }
 .capm-title b { color:var(--mc-accent); }
 .capm-sub { margin:0 0 14px; font-size:12.5px; line-height:1.7; color:var(--mc-text-muted); }
@@ -276,14 +296,17 @@ body.mc-guest .nav-right { display:none; }
       </div>
       <p class="acc-hint" id="capm-tip">按住方块，拖到最右边</p>
       <p class="acc-msg" id="capm-msg"></p>
-      <div class="acc-actions"><button class="btn-ghost" id="capm-cancel" type="button">算了</button></div>
+      <button class="capm-x" id="capm-x" type="button" aria-label="关闭" title="关闭">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"
+             stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg>
+      </button>
     </div>
   </div>
 
 <script src="assets/island.js?v=1248"></script>
 <script src="assets/notice.js?v=1242"></script>
 <script src="assets/app.js?v=1257"></script>
-<script src="assets/account.js?v=1249"></script>
+<script src="assets/account.js?v=1250"></script>
 </body>
 </html>
 
