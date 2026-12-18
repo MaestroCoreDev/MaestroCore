@@ -1679,27 +1679,36 @@ html.mc-lowperf .card { backdrop-filter: blur(9px) saturate(125%); -webkit-backd
    单独一行、小一号、别抢正文的注意力
    ========================================================================== */
 .foot .beian {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   margin-top: 0;
   color: inherit;
   opacity: .82;
   text-decoration: none;
   letter-spacing: .02em;
+  white-space: nowrap;
 }
-/* 备案号两个并排一行：ICP 在左、公安在右（公安那块自己带图标）；
-   整行独占一段，不会被上面那句说明挤到同一行去 */
+/* 备案号固定并排一行：ICP 在左、公安在右（公安自己带图标），隐私说明跟在末尾。
+   用 flex + nowrap 保证永不拆行，窄屏就整体缩字号，不让它变成两段。 */
 .foot .beian-row {
-  display: block;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
   margin-top: 7px;
+  white-space: nowrap;
 }
-.foot .beian + .beian { margin-left: 12px; }
-/* 版本号单独一行，靠左对齐备案号，不跟着挤在公安备案后面 */
+/* 版本号单独一行（独立 block，绝不跟备案号挤一起） */
 .foot .mc-ver {
   display: block;
-  margin-top: 4px;
+  width: 100%;
+  margin-top: 5px;
   opacity: .5;
   font-size: 11.5px;
   letter-spacing: .02em;
+  text-align: center;
 }
 .foot .beian:hover {
   opacity: 1;
@@ -1734,9 +1743,15 @@ html.mc-lowperf .card { backdrop-filter: blur(9px) saturate(125%); -webkit-backd
   display: block;
   image-rendering: auto;
 }
+/* 窄屏不拆行，只缩字号：360px 下 ICP + 公安 + 隐私说明 仍在一行 */
 @media (max-width: 420px) {
-  .foot .beian.gongan { font-size: .92em; letter-spacing: 0; }
+  .foot .beian-row { gap: 9px; font-size: 10.8px; }
+  .foot .beian.gongan { font-size: 1em; letter-spacing: 0; }
   .foot .beian-ico { width: 12px; height: 12px; }
+}
+@media (max-width: 360px) {
+  .foot .beian-row { gap: 7px; font-size: 10px; letter-spacing: 0; }
+  .foot .beian-ico { width: 11px; height: 11px; }
 }
 
 
