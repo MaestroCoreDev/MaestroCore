@@ -151,30 +151,86 @@ def _captcha_issue(ip, sid):
     return {"id": cid, "ttl": CAPTCHA_TTL, "min_ms": CAPTCHA_MIN_MS}
 
 
-def _captcha_verify(cid, ip, sid, elapsed_ms, done):
-    """校验一道滑块题；通过就发一次性口令（绑 IP + 会话，3 分钟，只能用一次）。"""
+def _captcha_verify(cid, ip, sid, elapsed_ms, done, points=None):
+    """校验一道滑块题；通过就发一次性口令（绑 IP + 会话，3 分钟，只能用一次）。
+
+    计时以服务端为准：这道题是什么时候发的，服务端自己记着，前端报上来的
+    elapsed_ms 只当参考。以前只信前端那个数字，脚本随便报个 600 就过了。
+    """
     now = time.time()
     cid = (cid or "").strip()
     if not cid:
         return {"ok": False, "msg": "缺少验证编号，刷新页面重试"}
-    try:
-        elapsed = int(elapsed_ms)
-    except (TypeError, ValueError):
-        elapsed = 0
     if not done:
         return {"ok": False, "msg": "滑块没拖到最右边"}
-    if elapsed < CAPTCHA_MIN_MS:
-        return {"ok": False, "msg": "拖得太快了，慢一点再试一次"}
     with _captcha_lock:
         _prune_captcha(now)
-        item = _captcha_challenges.pop(cid, None)
+        item = _captcha_challenges.get(cid)
         if not item:
             return {"ok": False, "msg": "验证已过期，重新拖一次滑块"}
         if item["ip"] != ip or item["sid"] != sid:
             return {"ok": False, "msg": "验证和本机对不上，刷新一下页面"}
+        # 服务端计时：从发题到现在，真人不可能一秒内拖完
+        server_ms = int((now - item["ts"]) * 1000)
+    if server_ms < CAPTCHA_MIN_MS:
+        return {"ok": False, "msg": "拖得太快了，慢一点再试一次"}
+
+    # 前端上报的耗时不能比服务端算出来的还长太多（差 1.5 秒以内算正常误差）
+    try:
+        claimed = int(elapsed_ms)
+    except (TypeError, ValueError):
+        claimed = 0
+    if claimed and abs(claimed - server_ms) > 1500:
+        return {"ok": False, "msg": "验证数据和本机对不上，刷新页面重试"}
+
+    # 轨迹点：前端每次都会带，缺失直接拒（脚本最爱省这一步）
+    if not points:
+        return {"ok": False, "msg": "验证数据不完整，刷新页面重试"}
+    bad = _trajectory_bad(points)
+    if bad:
+        return {"ok": False, "msg": bad}
+
+    with _captcha_lock:
+        _prune_captcha(now)
+        item = _captcha_challenges.pop(cid, None)   # pop：一道题只能用一次
+        if not item:
+            return {"ok": False, "msg": "验证已过期，重新拖一次滑块"}
         token = secrets.token_hex(16)
         _captcha_tokens[token] = {"ip": ip, "sid": sid, "ts": now}
     return {"ok": True, "captcha_token": token, "ttl": CAPTCHA_TTL}
+
+
+def _trajectory_bad(points):
+    """核一下拖拽轨迹：点太少、时间倒流、突然瞬移、y 轴乱跳，都判定为脚本。
+    返回空字符串表示没问题，否则返回一句人话的错误提示。"""
+    try:
+        pts = [(float(p[0]), float(p[1]), float(p[2])) for p in points[:200]]
+    except (TypeError, ValueError, IndexError):
+        return "验证数据格式不对，刷新页面重试"
+    if len(pts) < 4:
+        return "拖得太机械了，手动再拖一次"
+    last_t = pts[0][0]
+    max_jump = 0.0
+    max_dy = 0.0
+    for i in range(1, len(pts)):
+        t, x, y = pts[i]
+        pt, px, py = pts[i - 1]
+        if t < last_t:
+            return "验证数据异常，刷新页面重试"
+        last_t = t
+        max_jump = max(max_jump, abs(x - px))
+        max_dy = max(max_dy, abs(y - py))
+    span = pts[-1][0] - pts[0][0]
+    if span < CAPTCHA_MIN_MS * 0.8:
+        return "拖得太快了，慢一点再试一次"
+    # 相邻两点横向跳超过 160px，等于一帧穿越大半个滑块，只有脚本会这样
+    # （真人快速一甩，两次采样之间大约 50–120px，留点余量）
+    if max_jump > 160:
+        return "拖拽轨迹不自然，请手动重试"
+    # 纵向抖得太夸张（超过 80px）也当脚本
+    if max_dy > 80:
+        return "拖拽轨迹不自然，请手动重试"
+    return ""
 
 
 def _captcha_consume(token, ip, sid):
@@ -1417,7 +1473,8 @@ class Handler(BaseHTTPRequestHandler):
             sid, cookie = _sid_of(self)
             payload = self._body_json()
             res = _captcha_verify(payload.get("id"), ip, sid,
-                                  payload.get("elapsed_ms"), payload.get("done"))
+                                  payload.get("elapsed_ms"), payload.get("done"),
+                                  payload.get("points"))
             extra = {"Set-Cookie": cookie} if cookie else None
             return self._send(200 if res.get("ok") else 403, res, extra=extra)
 

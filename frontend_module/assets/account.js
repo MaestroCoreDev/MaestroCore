@@ -325,7 +325,7 @@
     const S = {
       id: "", token: "", ok: false, verifying: false, err: false,
       canvas: null, ctx: null, wrap: null, tipEl: null, dpr: 1,
-      w: 0, h: 44, knob: 46, x: 0, max: 0, dragging: false, t0: 0,
+      w: 0, h: 44, knob: 46, x: 0, max: 0, dragging: false, t0: 0, pts: [],
     };
 
     function tip(text, kind) {
@@ -405,7 +405,7 @@
       }
     }
 
-    async function verify(elapsed) {
+    async function verify(elapsed, points) {
       if (S.verifying) return;
       S.verifying = true;
       tip("正在校验…", "");
@@ -414,6 +414,7 @@
           id: S.id,
           elapsed_ms: Math.round(elapsed),
           done: true,
+          points: points || [],
         });
         S.token = d.captcha_token || "";
         S.ok = !!S.token;
@@ -451,6 +452,7 @@
       S.err = false;
       S.x = 0;
       S.dragging = false;
+      S.pts = [];
       if (S.wrap) {
         S.wrap.classList.remove("ok", "err");
         S.wrap.dataset.lock = "";
@@ -474,6 +476,9 @@
       S.err = false;
       S.t0 = performance.now();
       S.x = posFrom(e);
+      // 记轨迹：时间、滑块位置、手指纵坐标。服务端拿这个判断是不是人拖的
+      const ry = e.clientY - S.canvas.getBoundingClientRect().top;
+      S.pts = [[Math.round(performance.now()), Math.round(S.x), Math.round(ry)]];
       if (S.wrap) S.wrap.classList.remove("err");
       try { S.canvas.setPointerCapture(e.pointerId); } catch (_) { /* 老浏览器没有也行 */ }
       tip(CAP_HINT, "");
@@ -484,6 +489,10 @@
       if (!S.dragging) return;
       e.preventDefault();
       S.x = posFrom(e);
+      if (S.pts && S.pts.length < 200) {
+        const ry = e.clientY - S.canvas.getBoundingClientRect().top;
+        S.pts.push([Math.round(performance.now()), Math.round(S.x), Math.round(ry)]);
+      }
       draw();
     }
 
@@ -509,7 +518,7 @@
         issue();
         return;
       }
-      verify(elapsed);
+      verify(elapsed, S.pts);
     }
 
     /* 键盘也能过：按住 → 键推过去；同样要 ≥200ms 才算人 */
@@ -517,8 +526,13 @@
       if (S.ok || S.verifying) return;
       if (e.key !== "ArrowRight" && e.key !== "End") return;
       e.preventDefault();
-      if (S.x === 0) S.t0 = performance.now();
+      if (S.x === 0) { S.t0 = performance.now(); S.pts = []; }
       S.x = e.key === "End" ? S.max : Math.min(S.max, S.x + 28);
+      // 键盘也造一条轨迹出来：纵向恒定，横向每次一格，时间用真实按键时间
+      if (!S.pts) S.pts = [];
+      if (S.pts.length < 200) {
+        S.pts.push([Math.round(performance.now()), Math.round(S.x), Math.round(S.knob / 2)]);
+      }
       draw();
       if (S.x >= S.max - 2) {
         const elapsed = performance.now() - S.t0;
@@ -529,7 +543,7 @@
           draw();
           return;
         }
-        verify(elapsed);
+        verify(elapsed, S.pts);
       }
     }
 
