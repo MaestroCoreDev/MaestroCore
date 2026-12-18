@@ -172,15 +172,17 @@ def _captcha_verify(cid, ip, sid, elapsed_ms, done, points=None):
             return {"ok": False, "msg": "验证和本机对不上，刷新一下页面"}
         # 服务端计时：从发题到现在，真人不可能一秒内拖完
         server_ms = int((now - item["ts"]) * 1000)
-    if server_ms < CAPTCHA_MIN_MS:
+    if server_ms < 120:
         return {"ok": False, "msg": "拖得太快了，慢一点再试一次"}
 
-    # 前端上报的耗时不能比服务端算出来的还长太多（差 1.5 秒以内算正常误差）
+    # 前端上报的耗时只要求“不明显超出服务端总时长”。
+    # 不能双向对账：服务端这个数里含着“题发出去以后人看了多久才动手”，
+    # 真人越犹豫差得越多，之前就是这条把老实人挡在外面。
     try:
         claimed = int(elapsed_ms)
     except (TypeError, ValueError):
         claimed = 0
-    if claimed and abs(claimed - server_ms) > 1500:
+    if claimed and claimed > server_ms + 800:
         return {"ok": False, "msg": "验证数据和本机对不上，刷新页面重试"}
 
     # 轨迹点：前端每次都会带，缺失直接拒（脚本最爱省这一步）
@@ -201,35 +203,33 @@ def _captcha_verify(cid, ip, sid, elapsed_ms, done, points=None):
 
 
 def _trajectory_bad(points):
-    """核一下拖拽轨迹：点太少、时间倒流、突然瞬移、y 轴乱跳，都判定为脚本。
-    返回空字符串表示没问题，否则返回一句人话的错误提示。"""
+    """核一下拖拽轨迹，只拦“人做不到”的情况。
+
+    以前这里卡得比较死（点数、单帧位移、y 抖动都有硬门槛），
+    结果真人快速一甩就被判成脚本，有人拖十几次才过一次。
+    现在只留两条人绝对做不到的：时间倒流、一帧之内横向瞬移。
+    其他交给服务端计时和滑块本身。
+    """
     try:
         pts = [(float(p[0]), float(p[1]), float(p[2])) for p in points[:200]]
     except (TypeError, ValueError, IndexError):
         return "验证数据格式不对，刷新页面重试"
-    if len(pts) < 4:
-        return "拖得太机械了，手动再拖一次"
-    last_t = pts[0][0]
-    max_jump = 0.0
-    max_dy = 0.0
+    if len(pts) < 2:
+        return "验证数据不完整，刷新页面重试"
+    # 时间必须非递减
     for i in range(1, len(pts)):
-        t, x, y = pts[i]
-        pt, px, py = pts[i - 1]
-        if t < last_t:
+        if pts[i][0] < pts[i - 1][0]:
             return "验证数据异常，刷新页面重试"
-        last_t = t
-        max_jump = max(max_jump, abs(x - px))
-        max_dy = max(max_dy, abs(y - py))
     span = pts[-1][0] - pts[0][0]
-    if span < CAPTCHA_MIN_MS * 0.8:
+    if span < 40:
         return "拖得太快了，慢一点再试一次"
-    # 相邻两点横向跳超过 160px，等于一帧穿越大半个滑块，只有脚本会这样
-    # （真人快速一甩，两次采样之间大约 50–120px，留点余量）
-    if max_jump > 160:
-        return "拖拽轨迹不自然，请手动重试"
-    # 纵向抖得太夸张（超过 80px）也当脚本
-    if max_dy > 80:
-        return "拖拽轨迹不自然，请手动重试"
+    # 只抓瞬移：相邻两点间隔不到 8 毫秒却横跨 120px 以上，
+    # 手指/鼠标的采样频率做不到这么干净，只有直接改数值的脚本会这样
+    for i in range(1, len(pts)):
+        dt = pts[i][0] - pts[i - 1][0]
+        dx = abs(pts[i][1] - pts[i - 1][1])
+        if dt <= 8 and dx >= 120:
+            return "拖拽轨迹不自然，请手动重试"
     return ""
 
 

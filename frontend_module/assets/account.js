@@ -500,6 +500,12 @@
       if (!S.dragging) return;
       S.dragging = false;
       try { S.canvas.releasePointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+      // 补一个松手点：手快的时候可能只在按下那一刻记过一个点，
+      // 服务端会以为数据不全，顺手把终点也塞进去
+      if (S.pts && S.pts.length < 200) {
+        const ry = e.clientY - S.canvas.getBoundingClientRect().top;
+        S.pts.push([Math.round(performance.now()), Math.round(S.x), Math.round(ry)]);
+      }
       const elapsed = performance.now() - S.t0;
       if (S.x < S.max - 2) {
         S.x = 0;
@@ -508,8 +514,9 @@
         draw();
         return;
       }
-      // 拖得太快：脚本的特征，前端先拦一道，服务端还会再拦一次
-      if (elapsed < 200) {
+      // 拖得太快：只有“快得不正常”才拦，真人甩一下也常有 150ms 的，
+      // 门槛放太低会把人挡在外面（这台机器上已经踩过一次）
+      if (elapsed < 60) {
         S.x = 0;
         S.err = true;
         if (S.wrap) S.wrap.classList.add("err");
@@ -536,7 +543,7 @@
       draw();
       if (S.x >= S.max - 2) {
         const elapsed = performance.now() - S.t0;
-        if (elapsed < 200) {
+        if (elapsed < 60) {
           S.x = 0;
           S.err = true;
           tip("按得太急了，再按几下 → 键", "err");
