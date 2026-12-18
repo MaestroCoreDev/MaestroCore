@@ -662,6 +662,24 @@ def _today():
     return datetime.now().strftime("%Y-%m-%d")
 
 
+def _client_ip(handler):
+    """真实客户端 IP。
+
+    服务只监听 127.0.0.1，外面套 nginx。所以 socket 对端永远是 127.0.0.1，
+    真正访客地址在 nginx 塞进来的 X-Real-IP / X-Forwarded-For 里。
+    只有在对端确实是本机环回时才信这两个头，防止外网伪造。
+    """
+    peer = (getattr(handler, "client_address", None) or ("",))[0] or ""
+    if peer in ("127.0.0.1", "::1", "localhost", ""):
+        real = (handler.headers.get("X-Real-IP") or "").strip()
+        if real:
+            return real
+        fwd = (handler.headers.get("X-Forwarded-For") or "").strip()
+        if fwd:
+            return fwd.split(",")[0].strip()
+    return peer or "?"
+
+
 def _user_key(handler):
     sid = _sid(handler)
     if sid:
@@ -669,11 +687,11 @@ def _user_key(handler):
     uid = (handler.headers.get("X-MC-User") or "").strip()[:64]
     if uid:
         return "u_" + uid
-    return "ip_" + (handler.client_address[0] if handler.client_address else "?")
+    return "ip_" + _client_ip(handler)
 
 
 def _ip_key(handler):
-    return "ip_" + (handler.client_address[0] if handler.client_address else "?")
+    return "ip_" + _client_ip(handler)
 
 
 def _usage_read():
@@ -1463,13 +1481,13 @@ class Handler(BaseHTTPRequestHandler):
 
         if route == "/api/captcha/issue":
             # 发一道滑块题：前端画出轨道，人拖到最右再回调 verify
-            ip = (self.client_address or ("",))[0]
+            ip = _client_ip(self)
             sid, cookie = _sid_of(self)
             extra = {"Set-Cookie": cookie} if cookie else None
             return self._send(200, dict(_captcha_issue(ip, sid), ok=True), extra=extra)
 
         if route == "/api/captcha/verify":
-            ip = (self.client_address or ("",))[0]
+            ip = _client_ip(self)
             sid, cookie = _sid_of(self)
             payload = self._body_json()
             res = _captcha_verify(payload.get("id"), ip, sid,
@@ -1481,7 +1499,7 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/account/register":
             payload = self._body_json()
             # 人机验证谁都得过（管理员也不例外）；限流只对普通账号
-            ip = (self.client_address or ("",))[0]
+            ip = _client_ip(self)
             if not _is_admin_name(payload.get("username")):
                 if not _rate_allow(ip):
                     return self._json({"ok": False, "msg": "操作过于频繁，请稍后再试",
@@ -1492,7 +1510,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": False, "msg": why, "need_captcha": True}, 403)
             try:
                 res = accounts.register(payload.get("username"), payload.get("password"),
-                                     ip=(self.client_address or ("",))[0])
+                                     ip=_client_ip(self))
             except Exception as exc:  # noqa: BLE001
                 return self._json({"ok": False, "msg": f"注册出错：{exc}"}, 500)
             if not res.get("ok"):
@@ -1502,7 +1520,7 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/account/login":
             payload = self._body_json()
             # 人机验证谁都得过（管理员也不例外）；限流只对普通账号
-            ip = (self.client_address or ("",))[0]
+            ip = _client_ip(self)
             if not _is_admin_name(payload.get("username")):
                 if not _rate_allow(ip):
                     return self._json({"ok": False, "msg": "操作过于频繁，请稍后再试",
@@ -1513,7 +1531,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": False, "msg": why, "need_captcha": True}, 403)
             try:
                 res = accounts.login(payload.get("username"), payload.get("password"),
-                                  ip=(self.client_address or ("",))[0])
+                                  ip=_client_ip(self))
             except Exception as exc:  # noqa: BLE001
                 return self._json({"ok": False, "msg": f"登录出错：{exc}"}, 500)
             if not res.get("ok"):
@@ -1530,7 +1548,7 @@ class Handler(BaseHTTPRequestHandler):
             if not user:
                 return self._json({"ok": False, "msg": "这个账号的登录已经失效了，重新输一次密码就行"}, 401)
             ok, why = _captcha_consume(payload.get("captcha_token"),
-                                       (self.client_address or ("",))[0], _sid_of(self)[0])
+                                       _client_ip(self), _sid_of(self)[0])
             if not ok:
                 return self._json({"ok": False, "msg": why, "need_captcha": True}, 403)
             # 返回刚才用来切换的那一枚，别把别处最新的一枚塞回给前端
@@ -1553,7 +1571,7 @@ class Handler(BaseHTTPRequestHandler):
             if not user:
                 return self._json({"ok": False, "msg": "先登录再注销"}, 401)
             payload = self._body_json()
-            ip = (self.client_address or ("",))[0]
+            ip = _client_ip(self)
             try:
                 res = accounts.delete_user(user.get("id"), payload.get("password"), ip=ip)
             except Exception as exc:  # noqa: BLE001
@@ -1825,7 +1843,7 @@ class Handler(BaseHTTPRequestHandler):
             if not user:
                 return self._json({"ok": False, "msg": "先登录账号再兑换"}, 401)
             norm = (code or "").strip().upper().replace(" ", "")
-            ip = (self.client_address or ("",))[0]
+            ip = _client_ip(self)
             fkey = f"{user.get('id')}:{ip}"
             now_ts = time.time()
             with _redeem_lock:
@@ -1958,7 +1976,7 @@ class Handler(BaseHTTPRequestHandler):
             if len(contact) > BUG_CONTACT_MAX:
                 return self._json({"ok": False, "msg": f"联系方式最多 {BUG_CONTACT_MAX} 个字"}, 400)
 
-            ip = (self.client_address or ("",))[0] or "?"
+            ip = _client_ip(self) or "?"
             wait = _bug_ip_allow(ip)
             if wait:
                 mins = max(1, int(wait // 60) + (1 if wait % 60 else 0))
@@ -2028,7 +2046,7 @@ class Handler(BaseHTTPRequestHandler):
                 me,
                 page=str(payload.get("page") or ""),
                 activity=str(payload.get("activity") or ""),
-                ip=(self.client_address or ("",))[0],
+                ip=_client_ip(self),
             )
             return self._json({"ok": True})
 
@@ -2052,7 +2070,7 @@ class Handler(BaseHTTPRequestHandler):
                     tip = "管理员来巡查了，正在你的账户里查看"
                 accounts.push_notice(uid, tip)
             _presence_touch(me, page="admin", activity="进入了 " + res.get("name", "") + " 的账户")
-            _audit("impersonate", uid, (self.client_address or ("",))[0])
+            _audit("impersonate", uid, _client_ip(self))
             return self._json(res)
 
         # ---- 管理员：封禁 / 解封账号 ----
@@ -2070,7 +2088,7 @@ class Handler(BaseHTTPRequestHandler):
             res = accounts.set_banned(uid, banned)
             if res.get("ok"):
                 _audit("ban" if banned else "unban", uid,
-                       (self.client_address or ("",))[0])
+                       _client_ip(self))
             return self._json(res, 200 if res.get("ok") else 400)
 
         if route in ("/api/bug/delete", "/api/report_bug/delete"):
@@ -2092,7 +2110,7 @@ class Handler(BaseHTTPRequestHandler):
                     _bug_write(data)
             except OSError as exc:
                 return self._json({"ok": False, "msg": f"保存失败：{exc}"}, 500)
-            _audit("bug_delete", bid, (self.client_address or ("",))[0])
+            _audit("bug_delete", bid, _client_ip(self))
             return self._json({"ok": True, "id": bid, "msg": "已删除"})
 
         self._json({"error": "not found"}, 404)
