@@ -1707,6 +1707,17 @@ html.mc-lowperf .card { backdrop-filter: blur(9px) saturate(125%); -webkit-backd
   text-underline-offset: 2px;
 }
 
+/* 正文里的“AGPL-3.0 开源”是个指回仓库的链接：不染色，只加下划线，
+   和备案号那种灰淡风格保持一致 */
+.foot a.src-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: currentColor;
+  text-underline-offset: 2px;
+  opacity: .82;
+}
+.foot a.src-link:hover { opacity: 1; }
+
 /* 公安备案：管局规定“图标在前、编号在右”，图标跟文字基线对齐，
    不设固定宽高的话 1px 的小圆徽会撑得跟字一样高，看着很脏 */
 .foot .beian.gongan {

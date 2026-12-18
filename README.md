@@ -165,6 +165,7 @@ py theme_module\redeem.py --gen 5
 ## 版权与许可
 
 - 本项目代码与 homr 一致，采用 **AGPL-3.0**（见 `LICENSE`）。
+- **源码地址**：<https://github.com/MaestroCoreDev/MaestroCore> 。线上站点 <https://maestrocore.cn> 首页页脚也挂了源码入口。按 AGPL-3.0 第 13 条，通过网络使用本站的人，都可以从这里拿到与本服务一致的完整源码。
 - 谱面识别基于开源项目 [homr](https://github.com/liebharc/homr)，本项目未修改其内核，仅作为独立进程调用。
 - **不要**把有版权的谱面（乐团改编谱、教材扫描件）提交到本仓库或公开传播；演示请用 homr 自带的示例谱或公有领域谱。
 - 模型调用的费用由本项目作者自己承担，不向使用者收取，也不转售任何模型额度。
