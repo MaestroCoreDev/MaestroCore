@@ -1161,7 +1161,6 @@
         if (f.querySelector(".mc-ver")) return;
         const s = document.createElement("span");
         s.className = "mc-ver";
-        s.style.cssText = "margin-left:10px;opacity:.5;font-size:11.5px;letter-spacing:.02em";
         s.textContent = "v" + m.version + (m.built ? " · " + m.built : "");
         s.title = m.channel === "preview" ? "离线预览快照" : "服务模式";
         f.appendChild(s);

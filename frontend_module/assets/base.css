@@ -1679,11 +1679,26 @@ html.mc-lowperf .card { backdrop-filter: blur(9px) saturate(125%); -webkit-backd
    单独一行、小一号、别抢正文的注意力
    ========================================================================== */
 .foot .beian {
-  display: block;
-  margin-top: 7px;
+  display: inline-block;
+  margin-top: 0;
   color: inherit;
   opacity: .82;
   text-decoration: none;
+  letter-spacing: .02em;
+}
+/* 备案号两个并排一行：ICP 在左、公安在右（公安那块自己带图标）；
+   整行独占一段，不会被上面那句说明挤到同一行去 */
+.foot .beian-row {
+  display: block;
+  margin-top: 7px;
+}
+.foot .beian + .beian { margin-left: 12px; }
+/* 版本号单独一行，靠左对齐备案号，不跟着挤在公安备案后面 */
+.foot .mc-ver {
+  display: block;
+  margin-top: 4px;
+  opacity: .5;
+  font-size: 11.5px;
   letter-spacing: .02em;
 }
 .foot .beian:hover {
