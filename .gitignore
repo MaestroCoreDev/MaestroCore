@@ -79,3 +79,7 @@ _mc_replace.txt
 node_modules/
 *.log
 logs/
+
+# 爱发电的封面和头像：是我自己的素材，不进仓库
+封面页.png
+头像.png
