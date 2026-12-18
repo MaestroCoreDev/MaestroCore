@@ -684,6 +684,14 @@
       status.textContent = "正在上传图片…";
       const prog = el("progress");
       const progLabel = el("progress-label");
+      const pctNode = el("progress-pct");
+      const timeNode = el("progress-time");
+      const barNode = document.querySelector("#progress .rainbow-bar");
+      /* 上一轮留下的 100% 和「共 70 秒」不清掉，重跑第一眼就会看到旧数字，
+         看着像瞬间跑完，其实这一单才刚开始。开跑先归零。 */
+      if (pctNode) { pctNode.dataset.locked = ""; pctNode.textContent = "0%"; }
+      if (timeNode) { timeNode.dataset.locked = ""; timeNode.textContent = "已 0 秒"; }
+      if (barNode) barNode.style.width = "0%";
       if (prog) {
         prog.hidden = false;
         progLabel.dataset.locked = "";
@@ -745,7 +753,13 @@
           status.textContent = "识别中…（这一步可能要 1–3 分钟）";
         }
         if (progLabel && !reused) progLabel.textContent = queuedPos ? "排队中…" : "谱面识别中…";
-        await waitJob(job, status, progLabel);
+        const outcome = await waitJob(job, status, progLabel);
+        /* 跑完之后把待识别的图清空：不然按钮还是亮的，手一抖就又提交一遍同一张谱，
+           服务端是按图去重能复用结果，但界面看着像“明明跑完了还能再跑”。 */
+        if (outcome === "done") {
+          picked.length = 0;
+          renderFiles();
+        }
       } catch (err) {
         status.textContent = "出错了：" + err.message;
         if (progLabel) { progLabel.dataset.locked = "1"; progLabel.textContent = "出错了：" + err.message; }
@@ -823,7 +837,7 @@
         if (blanks >= 5) {
           status.textContent = "任务查不到了（服务可能重启过）。回首页重新传一次就行，刚才那一单的结果多半已经进了历史。";
           if (progLabel) progLabel.textContent = "任务丢了";
-          return;
+          return "lost";
         }
         continue;
       }
@@ -839,13 +853,13 @@
           const t = job.result && job.result.summary && job.result.summary.title;
           MC.egg("recognize", { unique: t || "" });
         }
-        return;
+        return "done";
       }
       if (job.status === "error") {
         status.textContent = "失败：" + (job.error || "未知错误");
         if (timeEl) timeEl.dataset.locked = "1";
         if (progLabel) { progLabel.dataset.locked = "1"; progLabel.textContent = "失败：" + (job.error || "未知错误"); }
-        return;
+        return "error";
       }
       if (job.status === "queued") {
         // 服务端在排队：别让用户以为卡死了，把队伍位置写明白
