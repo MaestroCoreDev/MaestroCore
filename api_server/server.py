@@ -1355,6 +1355,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if route in ("/api/bug/list", "/api/report_bug/list"):
             # 反馈列表：只给管理员；普通账号一律 403，不会有任何泄露
+            user = _account(self)
             if not user or not accounts.is_admin(user):
                 return self._json({"ok": False, "msg": "只有管理员能看反馈列表"}, 403)
             data = _bug_read()
