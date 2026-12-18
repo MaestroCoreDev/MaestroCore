@@ -975,8 +975,11 @@ def _run_pipeline_job(job_id, payload, owner="", quota_keys=()):
         with _jobs_lock:
             _jobs[job_id].update({
                 "status": "error",
-                "error": f"{exc}",
-                "trace": traceback.format_exc()[-1200:],
+                "error": str(exc)[:300],
+                # 堆栈只在显式打开 MC_SHOW_TRACE=1 时才回给前端，
+                # 默认写日志，不往浏览器里吐
+                "trace": (traceback.format_exc()[-1200:]
+                          if os.environ.get("MC_SHOW_TRACE") == "1" else ""),
             })
     finally:
         _running_job["id"] = None
@@ -988,6 +991,24 @@ def _run_pipeline_job(job_id, payload, owner="", quota_keys=()):
                         if k != job_id and v.get("status") in ("done", "error")]
             for _, old in sorted(finished)[:-15]:
                 _jobs.pop(old, None)
+
+
+def _err(prefix, exc):
+    """出错时给前端一句人话 + 一个短错误码，细节只写进服务日志。
+
+    直接把异常字符串回给浏览器等于免费送别人服务器内部结构
+    （路径、库名、有时代码里的参数），安全评估里也不允许。
+    用户报错时只要报出错误码，我们在 mc.log 里能搜到完整堆栈。
+    """
+    code = secrets.token_hex(3)
+    try:
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+        with io.open("/home/ubuntu/mc.log", "a", encoding="utf-8") as fp:
+            fp.write(f"\n[错误 {code}] {stamp} {prefix} {exc}\n")
+            fp.write(traceback.format_exc()[-1500:] + "\n")
+    except Exception:  # noqa: BLE001
+        pass
+    return f"{prefix}服务器这边出了点问题，稍后再试（错误码 {code}）"
 
 
 # ---------------- 管理操作留痕 ----------------
@@ -1263,7 +1284,7 @@ class Handler(BaseHTTPRequestHandler):
                                           aura=accounts.is_aura(fresh)),
                 })
             except Exception as exc:  # noqa: BLE001
-                return self._json({"error": f"运势算不出来：{exc}"}, 500)
+                return self._json({"error": _err("运势算不出来：", exc)}, 500)
         if route == "/api/meta":
             return self._json(_meta())
         if route == "/api/health":
@@ -1295,7 +1316,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 user = accounts.verify_token(_token(self))
             except Exception as exc:  # noqa: BLE001
-                return self._json({"ok": False, "msg": f"账号服务出错：{exc}"}, 500)
+                return self._json({"ok": False, "msg": _err("账号服务出错：", exc)}, 500)
             if not user:
                 return self._json({"ok": False, "logged_in": False})
             return self._json({"ok": True, "logged_in": True,
@@ -1305,7 +1326,7 @@ class Handler(BaseHTTPRequestHandler):
                 pass  # accounts 已在模块顶部导入
                 user = accounts.verify_token(_token(self))
             except Exception as exc:  # noqa: BLE001
-                return self._json({"ok": False, "msg": f"账号服务出错：{exc}"}, 500)
+                return self._json({"ok": False, "msg": _err("账号服务出错：", exc)}, 500)
             if not user:
                 return self._json({"ok": False, "logged_in": False})
             return self._json({
@@ -1463,7 +1484,7 @@ class Handler(BaseHTTPRequestHandler):
                 pass  # accounts 已在模块顶部导入
                 user = accounts.verify_token(_token(self))
             except Exception as exc:  # noqa: BLE001
-                return self._json({"ok": False, "msg": f"账号服务出错：{exc}"}, 500)
+                return self._json({"ok": False, "msg": _err("账号服务出错：", exc)}, 500)
             if not user:
                 return self._json({"ok": False, "logged_in": False})
             return self._json({
@@ -1512,7 +1533,7 @@ class Handler(BaseHTTPRequestHandler):
                 res = accounts.register(payload.get("username"), payload.get("password"),
                                      ip=_client_ip(self))
             except Exception as exc:  # noqa: BLE001
-                return self._json({"ok": False, "msg": f"注册出错：{exc}"}, 500)
+                return self._json({"ok": False, "msg": _err("注册出错：", exc)}, 500)
             if not res.get("ok"):
                 return self._json(res, 400)
             return self._send(200, res, extra={"Set-Cookie": accounts_token_cookie(res.get("token"))})
@@ -1533,7 +1554,7 @@ class Handler(BaseHTTPRequestHandler):
                 res = accounts.login(payload.get("username"), payload.get("password"),
                                   ip=_client_ip(self))
             except Exception as exc:  # noqa: BLE001
-                return self._json({"ok": False, "msg": f"登录出错：{exc}"}, 500)
+                return self._json({"ok": False, "msg": _err("登录出错：", exc)}, 500)
             if not res.get("ok"):
                 if res.get("banned"):
                     return self._json(res, 403)
@@ -1575,7 +1596,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 res = accounts.delete_user(user.get("id"), payload.get("password"), ip=ip)
             except Exception as exc:  # noqa: BLE001
-                return self._json({"ok": False, "msg": f"注销出错：{exc}"}, 500)
+                return self._json({"ok": False, "msg": _err("注销出错：", exc)}, 500)
             if not res.get("ok"):
                 return self._json(res, 400)
             _audit("account_delete", f'{res.get("name") or ""}|{res.get("id") or ""}', ip)
@@ -1614,7 +1635,7 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 return self._json({"error": str(exc)}, 404)
             except OSError as exc:
-                return self._json({"error": f"删文件失败：{exc}"}, 500)
+                return self._json({"error": _err("删文件失败：", exc)}, 500)
             return self._json({"ok": True, "deleted": result.get("deleted"),
                                "count": result.get("count", 0)})
 
@@ -1674,7 +1695,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     raw = base64.b64decode(data + "=" * (-len(data) % 4))
                 except (ValueError, OSError, TypeError) as exc:
-                    return self._json({"error": f"第 {idx} 张图片解码失败：{exc}"}, 400)
+                    return self._json({"error": f"第 {idx} 张图片没法解码，换一张试试（支持 JPG / PNG / WEBP）"}, 400)
                 real = _sniff_image(raw)
                 if not real:
                     return self._json({
@@ -1687,7 +1708,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     target.write_bytes(raw)
                 except OSError as exc:
-                    return self._json({"error": f"第 {idx} 张图片存不下：{exc}"}, 500)
+                    return self._json({"error": _err(f"第 {idx} 张图片存不下：", exc)}, 500)
                 images.append(str(target))
                 raws.append(raw)
 
@@ -1772,7 +1793,7 @@ class Handler(BaseHTTPRequestHandler):
                     _quota_refund(ipk)
                     with _jobs_lock:
                         _jobs[job_id].update({"status": "error", "error": f"排队失败：{exc}"})
-                    return self._json({"status": "error", "error": f"排队失败：{exc}"}, 500)
+                    return self._json({"status": "error", "error": _err("排队失败：", exc)}, 500)
                 print(f"[队列] {job_id} 排队第 {position} 位（前面 {_queue_waiting} 个在等）")
                 return self._json({"job": job_id, "status": "queued",
                                    "position": position, "message": QUEUE_MSG})
@@ -1799,7 +1820,7 @@ class Handler(BaseHTTPRequestHandler):
                     pass
                 with _jobs_lock:
                     _jobs[job_id].update({"status": "error", "error": f"任务启动失败：{exc}"})
-                return self._json({"error": f"任务启动失败：{exc}"}, 500)
+                return self._json({"error": _err("任务启动失败：", exc)}, 500)
             return self._json({"job": job_id, "status": "running"})
 
         if route == "/api/chat":
@@ -1822,7 +1843,7 @@ class Handler(BaseHTTPRequestHandler):
                 from providers import ask_model
                 text = ask_model(provider, system, user)
             except Exception as exc:  # noqa: BLE001
-                return self._json({"error": f"模型调用失败：{exc}"}, 502)
+                return self._json({"error": _err("模型调用失败：", exc)}, 502)
 
             # 粗略记账：模型没回 usage，就按字数估（中文约 1.6 字/token）
             tokens = int((len(user) + len(text)) / 1.6)
@@ -1875,7 +1896,7 @@ class Handler(BaseHTTPRequestHandler):
                 import redeem
                 ok, msg = redeem.verify(code)
             except Exception as exc:  # noqa: BLE001
-                return self._json({"ok": False, "msg": f"兑换失败：{exc}"}, 500)
+                return self._json({"ok": False, "msg": _err("兑换失败：", exc)}, 500)
             if not ok:
                 _mark_fail()
                 return self._json({"ok": False, "msg": msg or "兑换码不对"}, 400)
@@ -1907,7 +1928,7 @@ class Handler(BaseHTTPRequestHandler):
                 import redeem
                 res = redeem.issue(int(payload.get("count") or 100), payload.get("note") or "")
             except Exception as exc:  # noqa: BLE001
-                return self._json({"ok": False, "msg": f"生成失败：{exc}"}, 500)
+                return self._json({"ok": False, "msg": _err("生成失败：", exc)}, 500)
             return self._json({"ok": True, "codes": res.get("codes") or [],
                                "batch": res.get("batch") or "",
                                "count": len(res.get("codes") or [])})
@@ -2006,7 +2027,7 @@ class Handler(BaseHTTPRequestHandler):
                     _bug_write(data)
             except OSError as exc:
                 _bug_ip_release(ip)                   # 没存进去就别占着这次机会
-                return self._json({"ok": False, "msg": f"保存失败：{exc}"}, 500)
+                return self._json({"ok": False, "msg": _err("保存失败：", exc)}, 500)
             return self._json({"ok": True, "id": item["id"], "msg": "收到，谢谢反馈"})
 
         if route in ("/api/bug/resolve", "/api/report_bug/resolve"):
@@ -2033,7 +2054,7 @@ class Handler(BaseHTTPRequestHandler):
                     target["fixed_at"] = time.strftime("%Y-%m-%d %H:%M:%S") if status == "已修复" else ""
                     _bug_write(data)
             except OSError as exc:
-                return self._json({"ok": False, "msg": f"保存失败：{exc}"}, 500)
+                return self._json({"ok": False, "msg": _err("保存失败：", exc)}, 500)
             return self._json({"ok": True, "id": bid, "status": status})
 
         # ---- 在线心跳：任何登录账号都能报，报完管理员面板就能看到他在干嘛 ----
@@ -2109,7 +2130,7 @@ class Handler(BaseHTTPRequestHandler):
                         return self._json({"ok": False, "msg": "没有这条反馈"}, 404)
                     _bug_write(data)
             except OSError as exc:
-                return self._json({"ok": False, "msg": f"保存失败：{exc}"}, 500)
+                return self._json({"ok": False, "msg": _err("保存失败：", exc)}, 500)
             _audit("bug_delete", bid, _client_ip(self))
             return self._json({"ok": True, "id": bid, "msg": "已删除"})
 
