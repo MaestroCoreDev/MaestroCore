@@ -68,3 +68,9 @@ deploy.bat
 theme_module/codes.json
 deploy/部署与备案记录.md
 deploy/_*
+
+# 服务器地址只留本地
+deploy/host.txt
+*.bundle
+McReplace*.txt
+_mc_replace.txt

@@ -1,11 +1,21 @@
 @echo off
 setlocal
 set KEY=%USERPROFILE%\.ssh\mc_deploy
-set HOST=ubuntu@SERVER_IP_PLACEHOLDER
 set SRC=%~dp0
 if "%SRC:~-1%"=="\" set SRC=%SRC:~0,-1%
+set HOSTFILE=%SRC%\deploy\host.txt
+if not exist "%HOSTFILE%" (
+  echo [x] 缺少 deploy\host.txt
+  echo     在这个文件里写一行，格式：ubuntu@你的服务器IP
+  goto :err
+)
+set /p HOST=<"%HOSTFILE%"
+if "%HOST%"=="" (
+  echo [x] deploy\host.txt 是空的，写一行：ubuntu@你的服务器IP
+  goto :err
+)
 
-echo [1/3] Uploading code...
+echo [1/3] Uploading code to %HOST% ...
 scp -q -i "%KEY%" -o StrictHostKeyChecking=accept-new -r "%SRC%\frontend_module" "%HOST%:/home/ubuntu/MaestroCore/" || goto :err
 scp -q -i "%KEY%" -o StrictHostKeyChecking=accept-new -r "%SRC%\api_server" "%HOST%:/home/ubuntu/MaestroCore/" || goto :err
 scp -q -i "%KEY%" -o StrictHostKeyChecking=accept-new -r "%SRC%\ai_module" "%HOST%:/home/ubuntu/MaestroCore/" || goto :err
@@ -18,8 +28,7 @@ ssh -i "%KEY%" -o StrictHostKeyChecking=accept-new %HOST% "sudo systemctl restar
 
 
 echo [3/3] Checking...
-ping -n 3 127.0.0.1 >nul
-curl -s -m 15 http://SERVER_IP_PLACEHOLDER:8765/api/meta > "%TEMP%\mc_meta.txt"
+curl -s -m 15 https://maestrocore.cn/api/meta > "%TEMP%\mc_meta.txt"
 type "%TEMP%\mc_meta.txt"
 echo.
 findstr /C:"version" "%TEMP%\mc_meta.txt" >nul || goto :err
