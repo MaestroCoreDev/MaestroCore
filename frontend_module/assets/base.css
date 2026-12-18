@@ -1692,6 +1692,27 @@ html.mc-lowperf .card { backdrop-filter: blur(9px) saturate(125%); -webkit-backd
   text-underline-offset: 2px;
 }
 
+/* 公安备案：管局规定“图标在前、编号在右”，图标跟文字基线对齐，
+   不设固定宽高的话 1px 的小圆徽会撑得跟字一样高，看着很脏 */
+.foot .beian.gongan {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  max-width: 100%;
+}
+.foot .beian-ico {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 auto;
+  display: block;
+  image-rendering: auto;
+}
+@media (max-width: 420px) {
+  .foot .beian.gongan { font-size: .92em; letter-spacing: 0; }
+  .foot .beian-ico { width: 12px; height: 12px; }
+}
+
 
 /* ==========================================================================
    交互动效收口（2026-12-12）
