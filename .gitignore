@@ -74,3 +74,8 @@ deploy/host.txt
 *.bundle
 McReplace*.txt
 _mc_replace.txt
+
+# 依赖与日志（别把 node_modules 和日志提上来）
+node_modules/
+*.log
+logs/

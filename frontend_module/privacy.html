@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-glass="liquid" data-anim="on">
+<head>
+<meta charset="utf-8">
+<script src="assets/config.js?v=1215"></script>
+<script>(function(){try{var d=document.documentElement,g=localStorage.getItem("mc.glass");if(g==="none"||g==="frosted"||g==="liquid")d.setAttribute("data-glass",g);if(localStorage.getItem("mc.anim")==="off")d.setAttribute("data-anim","off");var th=localStorage.getItem("mc.theme");if(th){if(th==="默认")d.removeAttribute("data-theme");else d.setAttribute("data-theme",th);}}catch(e){}})();</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MaestroCore · 隐私说明</title>
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="assets/base.css?v=1255">
+<link rel="stylesheet" href="assets/island.css?v=1245">
+<link rel="stylesheet" href="assets/aura.css?v=1242">
+<link rel="stylesheet" href="assets/aurora.css?v=1203">
+<link rel="icon" href="assets/img/favicon.ico">
+<meta name="theme-color" content="#f6f6f8">
+<link rel="stylesheet" href="assets/eggs.css?v=1222">
+<link rel="stylesheet" href="assets/mobile.css?v=1246" media="(max-width: 768px)">
+<style>
+  /* 这一页是纯说明文字，不依赖其他页面的脚本，样式也单独收一小段 */
+  .doc { max-width: 820px; margin: 0 auto; padding: 24px 18px 60px; }
+  .doc h1 { font-size: 26px; margin: 8px 0 6px; }
+  .doc .sub { opacity: .7; font-size: 13.5px; margin-bottom: 22px; }
+  .doc h2 { font-size: 17.5px; margin: 26px 0 10px; }
+  .doc p, .doc li { font-size: 14.5px; line-height: 1.85; opacity: .92; }
+  .doc ul { padding-left: 20px; margin: 8px 0; }
+  .doc li { margin: 4px 0; }
+  .doc .card { padding: 18px 20px; border-radius: 16px; }
+  .doc code { font-size: 13px; padding: 1px 5px; border-radius: 5px; background: rgba(127,127,127,.14); }
+  .doc a { color: inherit; }
+</style>
+</head>
+<body data-page="privacy">
+
+<nav class="nav">
+  <div class="brand">MaestroCore</div>
+  <div class="nav-links">
+    <a href="index.html">识别</a>
+    <a href="history.html">历史</a>
+    <a href="metronome.html">节拍器</a>
+    <a href="settings.html">设置</a>
+    <a href="account.html">账号</a>
+  </div>
+</nav>
+
+<main class="doc">
+  <h1>隐私说明</h1>
+  <p class="sub">最后一版：2026-12-18　适用于 maestrocore.cn 及本服务全部页面</p>
+
+  <div class="card">
+    <h2>一、这个站是干什么的</h2>
+    <p>MaestroCore 是一个识谱工具：上传谱面图片，用开源引擎 homr 识别成可播放的谱面，再按需让模型讲解一下。本站由个人运营，不做商业化，不投放广告。</p>
+
+    <h2>二、我们会存下什么</h2>
+    <ul>
+      <li><strong>账号</strong>：你注册时的用户名，以及密码的哈希值（PBKDF2-HMAC-SHA256，12 万次迭代加随机盐）。<strong>密码原文我们从来存不下、也看不到</strong>。</li>
+      <li><strong>谱面图片</strong>：你上传的图片，用于本次识别。</li>
+      <li><strong>识别结果</strong>：识别出来的谱面数据和讲解文本，按账号隔离保存，只有你自己能看。</li>
+      <li><strong>访问日志</strong>：nginx 会记录 IP、时间、请求路径和状态码，用于排查故障和挡攻击，保留 30 天后自动轮转删除。</li>
+      <li><strong>Cookie</strong>：一个会话号（<code>mc_sid</code>）和一个登录态（<code>mc_auth</code>），都设了 HttpOnly，只用于让你保持登录和隔离历史记录，不做跨站追踪，也没有第三方统计脚本。</li>
+    </ul>
+
+    <h2>三、不存在哪儿</h2>
+    <ul>
+      <li>不用第三方统计（没有百度统计、没有 Google Analytics、没有埋点 SDK）。</li>
+      <li>不读你的通讯录、位置、相册，也不要求任何与识谱无关的权限。</li>
+      <li>不把你的谱面和识别结果用于训练模型，也不卖给、换给任何第三方。</li>
+    </ul>
+
+    <h2>四、模型调用说明</h2>
+    <p>讲解功能会把<strong>识别出来的谱面文本</strong>发给模型服务（豆包 / DeepSeek）生成讲解，费用由本站作者承担。发送内容不包含你的用户名、密码、手机号或 IP。如果你不想让内容离开本站，识别和播放功能完全不依赖模型，可以只用这两项。</p>
+
+    <h2>五、保留多久</h2>
+    <ul>
+      <li>账号：你自己不删就一直在；注销账号会连同你的识别历史和登录令牌一起删掉，删完不可恢复。</li>
+      <li>谱面图片与识别结果：跟着你的账号走，账号删了它们一起消失。</li>
+      <li>访问日志：30 天轮转。</li>
+    </ul>
+
+    <h2>六、你的权利</h2>
+    <ul>
+      <li>在「账号」页可以改密码、注销账号，注销即刻生效。</li>
+      <li>想要一份属于你的数据副本，或者想让我们提前删掉某些记录，发邮件到下面的地址就行。</li>
+    </ul>
+
+    <h2>七、安全措施</h2>
+    <p>全站 HTTPS；后台端口不对外；登录有滑块人机验证和按真实 IP 的限流；管理员操作留痕；数据库文件权限 600；定期异地备份。发现漏洞欢迎直接告诉我，不会追究善意测试。</p>
+
+    <h2>八、未成年人</h2>
+    <p>本站面向学生和音乐爱好者。未满 14 周岁的使用者请在监护人知情的情况下使用；我们不会主动收集任何年龄、学校、住址等信息。</p>
+
+    <h2>九、联系</h2>
+    <p>隐私相关的问题、数据删除请求：<a href="mailto:privacy@maestrocore.cn">privacy@maestrocore.cn</a>。<br>
+    其他技术问题：<a href="https://github.com/MaestroCoreDev/MaestroCore/issues" target="_blank" rel="noopener">GitHub Issues</a>。</p>
+
+    <p style="margin-top:18px;opacity:.66;font-size:13px">本说明如有修改，会更新页首日期并在首页提示，不会偷偷改。</p>
+  </div>
+</main>
+
+<footer class="foot">MaestroCore · 识谱在本地跑，讲解按需调用模型<span class="beian-row"><a class="beian" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">陕ICP备2026037202号-1</a><a class="beian gongan" href="https://beian.mps.gov.cn/#/query/webSearch?code=61019002004613" target="_blank" rel="noreferrer"><img class="beian-ico" src="assets/beian-gongan.png" alt="">陕公网安备61019002004613号</a></span></footer>
+
+<script src="assets/app.js?v=1262"></script>
+</body>
+</html>
