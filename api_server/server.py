@@ -99,6 +99,68 @@ _jobs_lock = threading.Lock()
 _pipeline_lock = threading.Lock()
 _running_job = {"id": None}
 
+# 谁拿着流水线锁：token 就是拿锁那一单的 job_id，tid 是当时跑它的线程。
+# 以前任何人都能 release()，请求线程会把正在跑的那单的锁放掉，
+# 于是又有一条流水线进来并行跑，4 核 4G 直接被打死。现在只认 token。
+_lock_meta = threading.Lock()
+_lock_owner = {"token": None, "tid": None}
+
+
+def _thread_alive(tid):
+    if not tid:
+        return False
+    for t in threading.enumerate():
+        if t.ident == tid and t.is_alive():
+            return True
+    return False
+
+
+def _acquire_pipeline(token):
+    """抢流水线锁，抢到就把 token 记上。"""
+    got = _pipeline_lock.acquire(blocking=False)
+    if got:
+        with _lock_meta:
+            _lock_owner["token"] = token
+            _lock_owner["tid"] = threading.get_ident()
+    return got
+
+
+def _release_pipeline(token):
+    """只有当初拿锁的那一单能放锁，对不上就什么都不做。"""
+    with _lock_meta:
+        if _lock_owner.get("token") != token:
+            return False
+        _lock_owner["token"] = None
+        _lock_owner["tid"] = None
+    try:
+        _pipeline_lock.release()
+        return True
+    except RuntimeError:                              # 已经不是锁着的状态了
+        return False
+
+
+def _pipeline_orphaned():
+    """锁还被占着，但当初拿锁的线程已经没了、那一单也不在跑：真脏锁。"""
+    with _lock_meta:
+        tid = _lock_owner.get("tid")
+        token = _lock_owner.get("token")
+    if not tid or not token or _thread_alive(tid):
+        return False
+    with _jobs_lock:
+        job = dict(_jobs.get(token) or {})
+    return job.get("status") not in ("running", "queued")
+
+
+def _clear_orphan_lock():
+    with _lock_meta:
+        _lock_owner["token"] = None
+        _lock_owner["tid"] = None
+    try:
+        _pipeline_lock.release()
+        print("[锁] 上一单的线程已经退出，清掉遗留的锁")
+    except RuntimeError:
+        pass
+
 # 排队：后来的请求不报错，挂进队列等前一条跑完（4核4G 同时跑两条基本等于卡死）
 _queue_lock = threading.Lock()
 _queue_waiting = 0
@@ -641,9 +703,10 @@ def _refresh_owner_snapshot(owner):
         pass
 
 
-def accounts_token_cookie(token):
+def accounts_token_cookie(token, secure=False):
+    """登录令牌 Cookie。HTTPS 访问时带 Secure，防止明文网络里被抄走。"""
     return (f"mc_auth={token}; Path=/; Max-Age={60*60*24*120}; "
-            "HttpOnly; SameSite=Lax")
+            "HttpOnly; SameSite=Lax" + ("; Secure" if secure else ""))
 
 
 def _ensure_access_key(wanted=None):
@@ -728,6 +791,54 @@ def _quota_add(user_key, tokens):
         for old in sorted(data.keys())[:-60]:
             data.pop(old, None)
         _usage_write(data)
+
+
+def _quota_reserve(keys, tokens=0):
+    """先把额度占上，再把活干出去。
+
+    以前是 _quota_check 看一眼、干完活再 _quota_add，中间这一段完全没有保护，
+    同一秒发十个请求能全过检查、全烧钱。现在读、判、写都在同一把锁里，
+    要超也就只超真正并发的那一点点。
+    返回 (是否成功, 已用次数, 剩余次数, 卡住的那个 key)。
+    """
+    keys = [k for k in keys if k]
+    if not keys:
+        return True, 0, DAILY_LIMIT, ""
+    with _usage_lock:
+        data = _usage_read()
+        day = data.setdefault(_today(), {})
+        for k in keys:
+            rec = day.get(k) or {}
+            if int(rec.get("count") or 0) >= DAILY_LIMIT:
+                return False, int(rec.get("count") or 0), 0, k
+        recs = []
+        for k in keys:
+            rec = day.setdefault(k, {"count": 0, "tokens": 0})
+            rec["count"] = int(rec.get("count") or 0) + 1
+            rec["tokens"] = int(rec.get("tokens") or 0) + int(tokens or 0)
+            recs.append(rec)
+        for old in sorted(data.keys())[:-60]:          # 只留最近 60 天
+            data.pop(old, None)
+        _usage_write(data)
+        used = int(recs[0].get("count") or 0)
+        return True, used, max(0, DAILY_LIMIT - used), keys[0]
+
+
+def _quota_add_tokens(user_key, tokens):
+    """活干完了补记 token 数，不重复占次数。"""
+    tokens = int(tokens or 0)
+    if not tokens:
+        return
+    try:
+        with _usage_lock:
+            data = _usage_read()
+            rec = (data.get(_today()) or {}).get(user_key)
+            if not rec:
+                return
+            rec["tokens"] = int(rec.get("tokens") or 0) + tokens
+            _usage_write(data)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _quota_refund(user_key):
@@ -892,6 +1003,10 @@ def _run_queued_job(job_id, payload, owner="", quota_keys=()):
     got = False
     try:
         got = _pipeline_lock.acquire(timeout=QUEUE_WAIT_TIMEOUT)
+        if got:
+            with _lock_meta:
+                _lock_owner["token"] = job_id
+                _lock_owner["tid"] = threading.get_ident()
     except Exception:  # noqa: BLE001
         got = False
     finally:
@@ -918,10 +1033,7 @@ def _run_queued_job(job_id, payload, owner="", quota_keys=()):
         _run_pipeline_job(job_id, payload, owner, quota_keys)
     except Exception as exc:  # noqa: BLE001
         # _run_pipeline_job 自己已经兜过异常了，这里只是双保险，别让锁留在手里
-        try:
-            _pipeline_lock.release()
-        except RuntimeError:
-            pass
+        _release_pipeline(job_id)
         with _jobs_lock:
             job = _jobs.get(job_id)
             if job is not None and job.get("status") not in ("done", "error"):
@@ -983,7 +1095,7 @@ def _run_pipeline_job(job_id, payload, owner="", quota_keys=()):
             })
     finally:
         _running_job["id"] = None
-        _pipeline_lock.release()
+        _release_pipeline(job_id)
         # 只留最近 20 个任务：按创建时间淘汰，别按 job_id 的随机串淘汰，
         # 否则可能把正在跑的那个删掉，状态更新直接 KeyError。
         with _jobs_lock:
@@ -1202,6 +1314,13 @@ class Handler(BaseHTTPRequestHandler):
 </div></html>"""
         self._send(401, page, "text/html; charset=utf-8")
 
+    def _https(self):
+        """这次请求是不是走的 HTTPS（服务在 nginx 后面，看反代给的头）。"""
+        proto = (self.headers.get("X-Forwarded-Proto") or "").strip().lower()
+        if proto:
+            return proto == "https"
+        return os.environ.get("MC_COOKIE_SECURE", "") == "1"
+
     def _json(self, data, code=200):
         self._send(code, data)
 
@@ -1211,6 +1330,37 @@ class Handler(BaseHTTPRequestHandler):
             return json.loads(self.rfile.read(n) or b"{}")
         except (ValueError, json.JSONDecodeError):
             return {}
+
+    # 静态目录只放这些后缀，别的（.py/.json/.txt/备份）一概不给
+    STATIC_EXT = {".css", ".js", ".mjs", ".png", ".jpg", ".jpeg", ".webp", ".svg",
+                  ".ico", ".gif", ".bmp", ".woff", ".woff2", ".ttf", ".otf",
+                  ".mp3", ".ogg", ".wav", ".webm", ".mp4", ".html", ".webmanifest"}
+
+    def _static(self, route):
+        """把 URL 映射到 frontend_module 里的文件，越界一律不给。
+
+        以前就是 FRONTEND / route.lstrip("/")，一路 ../.. 能读到服务器上任意文件
+        （/assets/../../api_server/api_key.txt 这种）。这里先按段拒绝，再用 resolve()
+        确认真的还在前端目录里面，不靠字符串前缀比较（那玩意儿能被 ../ 绕过）。
+        """
+        raw = urlparse(route).path.lstrip("/")
+        if not raw or "\x00" in raw or "\\" in raw:
+            return False
+        parts = raw.split("/")
+        if any(p in ("", ".", "..") for p in parts):     # 空段、. 和 .. 全部拒绝
+            return False
+        try:
+            base = FRONTEND.resolve()
+            target = (base / raw).resolve()
+        except (OSError, RuntimeError, ValueError):
+            return False
+        if target != base and base not in target.parents:
+            return False
+        if target.suffix.lower() not in self.STATIC_EXT:
+            return False
+        if not target.is_file():
+            return False
+        return bool(self._file(target))
 
     def _file(self, path, ctype=None):
         path = pathlib.Path(path)
@@ -1467,13 +1617,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": True, "list": items, "count": len(items)})
 
         if route.startswith("/assets/"):
-            return self._file(FRONTEND / route.lstrip("/"))
+            if self._static(route):
+                return
+            return self._json({"error": "not found"}, 404)
 
         # 其它 .html 直接给文件
         if route.endswith(".html"):
-            target = FRONTEND / route.lstrip("/")
-            if target.exists():
-                return self._file(target)
+            if self._static(route):
+                return
         self._json({"error": "not found", "path": route}, 404)
 
     def do_HEAD(self):
@@ -1545,7 +1696,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": False, "msg": _err("注册出错：", exc)}, 500)
             if not res.get("ok"):
                 return self._json(res, 400)
-            return self._send(200, res, extra={"Set-Cookie": accounts_token_cookie(res.get("token"))})
+            return self._send(200, res, extra={"Set-Cookie": accounts_token_cookie(res.get("token"), self._https())})
 
         if route == "/api/account/login":
             payload = self._body_json()
@@ -1568,7 +1719,7 @@ class Handler(BaseHTTPRequestHandler):
                 if res.get("banned"):
                     return self._json(res, 403)
                 return self._json(res, 429 if res.get("locked") else 400)
-            return self._send(200, res, extra={"Set-Cookie": accounts_token_cookie(res.get("token"))})
+            return self._send(200, res, extra={"Set-Cookie": accounts_token_cookie(res.get("token"), self._https())})
 
         if route == "/api/account/switch":
             # 本机切换账号：凭之前存下的令牌换回来，不用再输密码，
@@ -1583,7 +1734,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": False, "msg": why, "need_captcha": True}, 403)
             # 返回刚才用来切换的那一枚，别把别处最新的一枚塞回给前端
             res = accounts._public(user, (payload.get("token") or "").strip())
-            return self._send(200, res, extra={"Set-Cookie": accounts_token_cookie(res.get("token"))})
+            return self._send(200, res, extra={"Set-Cookie": accounts_token_cookie(res.get("token"), self._https())})
 
         if route == "/api/account/logout":
             try:
@@ -1758,28 +1909,31 @@ class Handler(BaseHTTPRequestHandler):
                                    "message": "这张图之前识别过，直接用上次的结果"})
             payload["_sig"] = sig
 
+            # 真要开工了，才原子地占一次额度（检查+扣减同一把锁，并发刷不爆）
+            if not skip_quota:
+                ok, used, left, blocked = _quota_reserve((uk, ipk))
+                if not ok:
+                    who = "这台设备" if blocked == ipk else "这个账号"
+                    return self._json({
+                        "error": f"{who}今天已经识别 {DAILY_LIMIT} 次了，先歇一歇；赞助后提升额度。",
+                        "used": used, "left": 0, "limit": DAILY_LIMIT,
+                    }, 429)
+
             # 同一时间只允许一条流水线在跑：先试着直接抢锁
             # 抢不到先判一下是不是上一单没放干净的“脏锁”，脏锁清掉再抢一次
-            got_lock = _pipeline_lock.acquire(blocking=False)
-            if not got_lock:
-                stale_id = _running_job["id"]
-                with _jobs_lock:
-                    stale = dict(_jobs.get(stale_id) or {}) if stale_id else {}
-                if not stale or stale.get("status") in ("done", "error"):
-                    _running_job["id"] = None
-                    try:
-                        _pipeline_lock.release()
-                        print("[锁] 清掉上一单没放干净的脏锁")
-                    except RuntimeError:
-                        pass
-                    got_lock = _pipeline_lock.acquire(blocking=False)
-
             job_id = uuid.uuid4().hex[:8]
+            got_lock = _acquire_pipeline(job_id)
+            if not got_lock and _pipeline_orphaned():
+                _clear_orphan_lock()
+                got_lock = _acquire_pipeline(job_id)
 
             # 真有人还在跑：不拒绝，挂进队列慢慢等（4核4G 并行两条基本等于卡死）
             if not got_lock:
                 with _queue_lock:
                     if _queue_waiting >= QUEUE_MAX:
+                        if not skip_quota:
+                            _quota_refund(uk)
+                            _quota_refund(ipk)
                         return self._json({
                             "status": "busy",
                             "error": f"排队的人太多了（已经有 {QUEUE_MAX} 个人在等），过几分钟再来。",
@@ -1789,9 +1943,6 @@ class Handler(BaseHTTPRequestHandler):
                 with _jobs_lock:
                     _jobs[job_id] = {"status": "queued", "log": "", "error": None, "result": None,
                                      "owner": owner, "created": time.time(), "position": position}
-                if not skip_quota:
-                    _quota_add(uk, 0)
-                    _quota_add(ipk, 0)
                 try:
                     threading.Thread(target=_run_queued_job,
                                      args=(job_id, payload, owner, (uk, ipk)), daemon=True).start()
@@ -1807,44 +1958,54 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"job": job_id, "status": "queued",
                                    "position": position, "message": QUEUE_MSG})
 
-            # 抢到了，立刻跑
+            # 抢到了，立刻跑（额度在抢锁之前已经占好了）
             _running_job["id"] = job_id
             with _jobs_lock:
                 _jobs[job_id] = {"status": "running", "log": "", "error": None, "result": None,
                                  "owner": owner, "created": time.time()}
-            if not skip_quota:
-                _quota_add(uk, 0)
-                _quota_add(ipk, 0)
             try:
-                threading.Thread(target=_run_pipeline_job,
-                                 args=(job_id, payload, owner, (uk, ipk)), daemon=True).start()
+                th = threading.Thread(target=_run_pipeline_job,
+                                      args=(job_id, payload, owner, (uk, ipk)), daemon=True)
+                th.start()
+                # 锁是从请求线程手里接过去的，把持有者改成真正跑流水线的线程，
+                # 不然请求一返回，这边就会被判成“脏锁”
+                with _lock_meta:
+                    if _lock_owner.get("token") == job_id:
+                        _lock_owner["tid"] = th.ident
             except Exception as exc:  # noqa: BLE001
                 # 线程都没起来：把刚扣的额度退回去，锁也放掉
                 _quota_refund(uk)
                 _quota_refund(ipk)
                 _running_job["id"] = None
-                try:
-                    _pipeline_lock.release()
-                except RuntimeError:
-                    pass
+                _release_pipeline(job_id)
                 with _jobs_lock:
                     _jobs[job_id].update({"status": "error", "error": f"任务启动失败：{exc}"})
                 return self._json({"error": _err("任务启动失败：", exc)}, 500)
             return self._json({"job": job_id, "status": "running"})
 
         if route == "/api/chat":
+            # 这个接口以前谁都能调：不登录、system 还能自己写，
+            # 等于把模型 Key 挂在公网上当免费代理。现在必须登录账号。
+            acct = _account(self)
+            if not acct:
+                return self._json({"error": "先登录账号再用这个功能"}, 401)
             payload = self._body_json()
-            user = (payload.get("user") or "").strip()
-            system = (payload.get("system") or "你是乐队指导老师，说话短、具体、能直接照着练。用中文。").strip()
+            user = (payload.get("user") or "").strip()[:3000]
+            # system 固定，不接受前端自定义（自定义就等于能拿它当通用模型用）
+            system = "你是乐队指导老师，说话短、具体、能直接照着练。用中文。"
             provider = (payload.get("provider") or "deepseek").strip().lower()
+            if provider not in ("doubao", "deepseek"):
+                provider = "deepseek"
             if not user:
                 return self._json({"error": "没有内容"}, 400)
 
-            uk = _user_key(self)
-            used, left = _quota_check(uk)
-            if left <= 0:
+            uk_ = "id_" + str(acct.get("id") or "?")
+            ipk_ = _ip_key(self)
+            ok, used, left, blocked = _quota_reserve((uk_, ipk_))
+            if not ok:
+                who = "这台设备" if blocked == ipk_ else "你"
                 return self._json({
-                    "error": f"今天的免费次数用完了（每天 {DAILY_LIMIT} 次），明天再来；赞助后提升额度。",
+                    "error": f"{who}今天的免费次数用完了（每天 {DAILY_LIMIT} 次），明天再来；赞助后提升额度。",
                     "used": used, "left": 0, "limit": DAILY_LIMIT,
                 }, 429)
 
@@ -1852,12 +2013,13 @@ class Handler(BaseHTTPRequestHandler):
                 from providers import ask_model
                 text = ask_model(provider, system, user)
             except Exception as exc:  # noqa: BLE001
+                _quota_refund(uk_)
+                _quota_refund(ipk_)
                 return self._json({"error": _err("模型调用失败：", exc)}, 502)
 
             # 粗略记账：模型没回 usage，就按字数估（中文约 1.6 字/token）
-            tokens = int((len(user) + len(text)) / 1.6)
-            _quota_add(uk, tokens)
-            used, left = _quota_check(uk)
+            _quota_add_tokens(uk_, int((len(user) + len(text)) / 1.6))
+            used, left = _quota_check(uk_)
             return self._json({"text": text, "used": used, "left": left, "limit": DAILY_LIMIT})
 
         if route == "/api/usage":

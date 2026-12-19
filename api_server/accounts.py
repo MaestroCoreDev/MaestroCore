@@ -32,14 +32,12 @@ USERS_FILE = VAR_DIR / "users.json"
 NAME_RE = re.compile(r"^[0-9A-Za-z_\-\u4e00-\u9fa5]{2,20}$")
 ADMIN_NAME = "MaestroCore"
 
-# 管理员密码不写死在代码里：优先读环境变量，没配就随机生成（只用于首次初始化）
+# 管理员密码不写死在代码里：优先读环境变量；没配就随机生成，
+# 只在“第一次真正创建管理员”那一刻打印。以前每次启动都打印一个新随机密码，
+# 可库里管理员早就是旧密码了，日志上那串压根登不进去，纯粹误导人。
 _ADMIN_PASS_ENV = (os.environ.get("MC_ADMIN_PASS") or "").strip()
-if _ADMIN_PASS_ENV:
-    ADMIN_PASS = _ADMIN_PASS_ENV
-else:
-    ADMIN_PASS = secrets.token_urlsafe(12)
-    print("[MaestroCore] 未配置 MC_ADMIN_PASS，本次启动使用随机管理员初始化密码：" + ADMIN_PASS,
-          file=sys.stderr)
+ADMIN_PASS_FROM_ENV = bool(_ADMIN_PASS_ENV)
+ADMIN_PASS = _ADMIN_PASS_ENV or secrets.token_urlsafe(12)
 
 # Bug 猎人专属码：只此一个，一次性（绑定第一个使用者）
 BUG_HUNTER_CODE = (os.environ.get("MC_BUG_HUNTER_CODE") or "BUG-HUNTER-2026").strip().upper()
@@ -197,6 +195,9 @@ def _store():
             "created": time.strftime("%Y-%m-%d %H:%M:%S"),
             "builtin": True,
         })
+        if not ADMIN_PASS_FROM_ENV:
+            print("[MaestroCore] 首次创建管理员，初始化密码（只显示这一次，登录后请立刻改）：" + ADMIN_PASS,
+                  file=sys.stderr)
     # 老数据迁移：管理员一定带流光权限
     for u in data["users"]:
         if u.get("role") == "admin" and not u.get("aura_unlocked"):

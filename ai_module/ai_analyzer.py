@@ -210,17 +210,56 @@ def ask_with_provider(provider, summary, instrument=None, score_text=None, role=
     return {"raw": last_raw, "parse_error": "模型未返回合法 JSON，已保留原文"}, last_raw
 
 
+def _as_int(value, default=0, lo=None, hi=None):
+    try:
+        n = int(float(value))
+    except (TypeError, ValueError):
+        return default
+    if lo is not None:
+        n = max(lo, n)
+    if hi is not None:
+        n = min(hi, n)
+    return n
+
+
 def _normalize(result, summary):
-    """补齐缺字段，并用摘要兜底节拍器分段，保证下游不因缺键报错。"""
+    """补齐缺字段，并用摘要兜底节拍器分段，保证下游不因缺键报错。
+
+    AI 的 JSON 是“尽力解析”出来的，形状不能信：plan 可能是 dict、条目可能是字符串、
+    bpm 可能是 "快一点"、小节号可能是 9999。以前这些直接进节拍器和前端，
+    一个字段不对整页就白屏。这里按类型逐个捏一遍，捏不出来的丢掉。
+    """
     for key, default in (
         ("level", "未评定"), ("overview", ""), ("background", ""),
         ("ensemble_role", "无法判断"), ("solo_highlights", []),
         ("piece_guess", {}),
         ("practice_blocks", []), ("hard_spots", []), ("tempo_notes", ""),
     ):
-        result.setdefault(key, default)
+        if not isinstance(result.get(key), type(default)):
+            result[key] = default
+    for key in ("level", "overview", "background", "ensemble_role", "tempo_notes"):
+        if not isinstance(result.get(key), str):
+            result[key] = str(result.get(key) or "")
+    result["solo_highlights"] = [str(x) for x in result.get("solo_highlights") or [] if x][:12]
+    result["hard_spots"] = [x for x in result.get("hard_spots") or [] if isinstance(x, (dict, str))][:20]
+    result["practice_blocks"] = [x for x in result.get("practice_blocks") or [] if isinstance(x, (dict, str))][:20]
 
-    plan = result.get("metronome_plan") or []
+    total = max(1, _as_int(summary.get("total_measures"), 1))
+    plan = []
+    for item in (result.get("metronome_plan") or []):
+        if not isinstance(item, dict):
+            continue
+        entry = {k: v for k, v in item.items() if isinstance(k, str)}
+        start = _as_int(entry.get("start_measure"), 1, 1, total)
+        end = _as_int(entry.get("end_measure"), start, start, total)
+        entry["start_measure"] = start
+        entry["end_measure"] = max(start, end)
+        entry["bpm"] = _as_int(entry.get("bpm"), 60, 40, 208)     # 节拍器能跑的区间
+        entry["beats"] = _as_int(entry.get("beats"), 4, 1, 16)
+        entry["beat_type"] = _as_int(entry.get("beat_type"), 4, 1, 32)
+        plan.append(entry)
+    result["metronome_plan"] = plan
+
     if not plan:
         total = summary["total_measures"]
         tempos = summary["tempo_map"]
@@ -237,11 +276,6 @@ def _normalize(result, summary):
                          "beats": beats, "beat_type": beat_type})
         result["metronome_plan"] = plan
 
-    for item in result["metronome_plan"]:
-        item.setdefault("beats", 4)
-        item.setdefault("beat_type", 4)
-        item["bpm"] = int(item.get("bpm", 60))
-
     # 练琴顺序可以乱，节拍器必须按小节从头到尾排
     result["metronome_plan"].sort(key=lambda p: p.get("start_measure", 1))
     return result
@@ -254,8 +288,15 @@ def _align_plan_to_tempo(result, summary):
     """
     tempos = summary.get("tempo_map") or []
     total = int(summary.get("total_measures") or 0)
-    if len(tempos) < 2 or not total:
+    # 以前这里是 len(tempos) < 2 直接返回：全曲只有一个速度（最常见的情况）
+    # 反而完全不对齐，AI 猜的 bpm 原封不动进了节拍器。一段速度也是真值。
+    if not tempos or not total:
         return result
+
+    tempos = sorted(tempos, key=lambda t: int(t.get("measure") or 1))
+    if int(tempos[0].get("measure") or 1) > 1:
+        # 第一处速度不在第一小节：开头那几小节按同一个速度算，别留空洞
+        tempos = [{"measure": 1, "bpm": tempos[0]["bpm"]}] + tempos
 
     segs = []
     for i, t in enumerate(tempos):
@@ -263,7 +304,10 @@ def _align_plan_to_tempo(result, summary):
         end = int(tempos[i + 1]["measure"]) - 1 if i + 1 < len(tempos) else total
         if end < start:
             continue
-        segs.append({"start_measure": start, "end_measure": end, "bpm": int(round(t["bpm"]))})
+        # 节拍器只认 40～208（metronome.py / metronome.js 的夹取范围），
+        # 谱面识别出的 30 或 240 直接塞进去，指针会跑到范围外
+        bpm = max(40, min(208, int(round(t["bpm"]))))
+        segs.append({"start_measure": start, "end_measure": end, "bpm": bpm})
 
     old = result.get("metronome_plan") or []
     plan = []
@@ -305,10 +349,16 @@ def _tempo_from_layout(page_paths):
         print(f"    [速度] 版面分析跳过：{exc}")
         return None, 0
     total = int(info.get("total_measures") or 0)
-    # 至少两处速度、且小节数看起来合理，才认为这次版面分析是成功的
-    if len(marks) < 2 or total < 10:
+    if total < 10:
         return None, 0
-    return marks, total
+    # 两处以上速度：可靠，直接用。
+    if len(marks) >= 2:
+        return marks, total
+    # 全曲只有一个速度、而且就标在开头：这也是真值（最常见的一种谱面），
+    # 以前这里一律当失败扔掉，整段节拍器就退化成 AI 猜的数了。
+    if len(marks) == 1 and int(marks[0].get("measure") or 0) <= 1:
+        return marks, total
+    return None, 0
 
 
 def analyze_music_with_ai(xml_path=None, model_name="doubao", save=True,

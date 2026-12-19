@@ -323,9 +323,9 @@
       const beats = m ? m.beats : p.beats;
       const bt = m ? m.beatType : p.beat_type;
       return `
-      <div class="measure-line plan-row" data-i="${i}" data-start="${p.start_measure}">
-        <span class="m">${p.start_measure}–${p.end_measure}</span>
-        <span>${bpm} BPM　${beats}/${bt}</span>
+      <div class="measure-line plan-row" data-i="${i}" data-start="${esc(p.start_measure)}">
+        <span class="m">${esc(p.start_measure)}–${esc(p.end_measure)}</span>
+        <span>${esc(bpm)} BPM　${esc(beats)}/${esc(bt)}</span>
       </div>`;
     }).join("") || '<div class="empty">没有节拍器分段</div>';
 
