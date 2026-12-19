@@ -1065,13 +1065,22 @@ def _cache_get(key):
             return None
         data = json.loads(p.read_text(encoding="utf-8"))
         res = data.get("result")
-        return res if isinstance(res, dict) and res else None
+        if not isinstance(res, dict) or not res:
+            return None
+        # 上次只是「识别成功、AI 讲解没连上」的半成品，不能当成品复用：
+        # 用户再传同一张图应该是重新讲一遍，而不是把上次那句「没连上」还给他。
+        if str(res.get("ai_error") or "").strip():
+            return None
+        return res
     except (OSError, ValueError, TypeError):
         return None
 
 
 def _cache_put(key, result):
     if not key or not isinstance(result, dict):
+        return
+    # AI 讲解失败的半成品不入缓存：否则这张图以后永远拿到「没连上」那条
+    if str(result.get("ai_error") or "").strip():
         return
     try:
         blob = json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "result": result},
