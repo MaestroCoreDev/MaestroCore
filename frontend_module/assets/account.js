@@ -1034,11 +1034,6 @@
     $("status").textContent = user.name || "已登录";
     $("who-sub").textContent = (user.admin ? "管理员" : "普通账号") +
       (user.unlocked && !user.admin ? " · 已用兑换码解锁主题" : "");
-    const badge = $("who-badge");
-    if (badge) {
-      badge.style.display = user.admin ? "" : "none";
-      badge.textContent = "管理员 · 隐藏主题";
-    }
   }
 
   applyMode("login");
