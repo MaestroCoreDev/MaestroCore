@@ -179,9 +179,10 @@ PRESENCE_ONLINE = 150          # 150 秒内有心跳算在线（心跳 40 秒一
 # ---------------- 登录/注册：滑块人机验证 + IP 限流 ----------------
 # 全部放在内存里，不引第三方库、不依赖 Redis；服务重启就清空（本来就是短时数据）。
 CAPTCHA_TTL = 180              # 一次性验证口令有效期：3 分钟
-CAPTCHA_MIN_MS = 200           # 拖拽耗时低于这个数，判定是脚本，直接拒
+CAPTCHA_MIN_MS = 120           # 服务端真的按这个数判（以前这里是 200，判的是 120，两边对不上）
 CAPTCHA_MAX_PENDING = 4000     # 待验证的滑块最多留这么多，防止被刷爆内存
 LOGIN_RATE_MAX = 5             # 同一 IP 每分钟最多几次登录/注册
+ADMIN_RATE_MAX = 30            # 管理员自己也是人，给宽一点，但不等于不限
 LOGIN_RATE_WINDOW = 60
 SID_COOKIE = "mc_sid"          # 会话号：没登录也有一个，用来把验证口令绑到这台设备
 
@@ -313,12 +314,17 @@ def _captcha_consume(token, ip, sid):
     return True, ""
 
 
-def _rate_allow(ip):
-    """同一 IP 每 60 秒最多 5 次登录/注册；超了返回 False。"""
+def _rate_allow(ip, limit=None):
+    """同一 IP 每 60 秒最多 limit 次登录/注册；超了返回 False。
+
+    以前管理员用户名直接跳过这道限流，等于告诉别人「这个用户名随便刷」。
+    现在谁都受限制，只是管理员给一个更宽的额度。
+    """
+    limit = LOGIN_RATE_MAX if limit is None else limit
     now = time.time()
     with _rate_lock:
         hits = [t for t in _rate_hits.get(ip, []) if now - t < LOGIN_RATE_WINDOW]
-        if len(hits) >= LOGIN_RATE_MAX:
+        if len(hits) >= limit:
             _rate_hits[ip] = hits
             return False
         hits.append(now)
@@ -329,8 +335,13 @@ def _rate_allow(ip):
     return True
 
 
+def _login_rate_allow(ip, username):
+    """管理员阈值放宽，但仍然计数；普通账号维持 5 次/分钟。"""
+    return _rate_allow(ip, ADMIN_RATE_MAX if _is_admin_name(username) else LOGIN_RATE_MAX)
+
+
 def _is_admin_name(username):
-    """管理员账号走白名单：不拖滑块、不受 IP 限流（否则自己都进不去）。"""
+    """是不是内置管理员用户名（只用来放宽限流，滑块照样要拖）。"""
     return (username or "").strip().lower() == accounts.ADMIN_NAME.lower()
 
 
@@ -1685,12 +1696,11 @@ class Handler(BaseHTTPRequestHandler):
 
         if route == "/api/account/register":
             payload = self._body_json()
-            # 人机验证谁都得过（管理员也不例外）；限流只对普通账号
+            # 人机验证谁都得过（管理员也不例外）；限流也是，只是管理员额度更宽
             ip = _client_ip(self)
-            if not _is_admin_name(payload.get("username")):
-                if not _rate_allow(ip):
-                    return self._json({"ok": False, "msg": "操作过于频繁，请稍后再试",
-                                       "rate_limited": True}, 429)
+            if not _login_rate_allow(ip, payload.get("username")):
+                return self._json({"ok": False, "msg": "操作过于频繁，请稍后再试",
+                                   "rate_limited": True}, 429)
             ok, why = _captcha_consume(payload.get("captcha_token"),
                                        ip, _sid_of(self)[0])
             if not ok:
@@ -1706,12 +1716,11 @@ class Handler(BaseHTTPRequestHandler):
 
         if route == "/api/account/login":
             payload = self._body_json()
-            # 人机验证谁都得过（管理员也不例外）；限流只对普通账号
+            # 人机验证谁都得过（管理员也不例外）；限流也是，只是管理员额度更宽
             ip = _client_ip(self)
-            if not _is_admin_name(payload.get("username")):
-                if not _rate_allow(ip):
-                    return self._json({"ok": False, "msg": "操作过于频繁，请稍后再试",
-                                       "rate_limited": True}, 429)
+            if not _login_rate_allow(ip, payload.get("username")):
+                return self._json({"ok": False, "msg": "操作过于频繁，请稍后再试",
+                                   "rate_limited": True}, 429)
             ok, why = _captcha_consume(payload.get("captcha_token"),
                                        ip, _sid_of(self)[0])
             if not ok:
@@ -1741,6 +1750,26 @@ class Handler(BaseHTTPRequestHandler):
             # 返回刚才用来切换的那一枚，别把别处最新的一枚塞回给前端
             res = accounts._public(user, (payload.get("token") or "").strip())
             return self._send(200, res, extra={"Set-Cookie": accounts_token_cookie(res.get("token"), self._https())})
+
+        if route == "/api/account/password":
+            # 改密码：本人登录着 + 原密码对才改；改完全端旧令牌作废，只给自己发一枚新的
+            user = _account(self)
+            if not user:
+                return self._json({"ok": False, "msg": "先登录再改密码"}, 401)
+            ip = _client_ip(self)
+            if not _rate_allow(ip):
+                return self._json({"ok": False, "msg": "操作过于频繁，请稍后再试",
+                                   "rate_limited": True}, 429)
+            payload = self._body_json()
+            try:
+                res = accounts.change_password(user.get("id"),
+                                               payload.get("old"), payload.get("new"))
+            except Exception as exc:  # noqa: BLE001
+                return self._json({"ok": False, "msg": _err("改密码出错：", exc)}, 500)
+            if not res.get("ok"):
+                return self._json(res, 400)
+            return self._send(200, res,
+                              extra={"Set-Cookie": accounts_token_cookie(res.get("token"), self._https())})
 
         if route == "/api/account/logout":
             try:
@@ -2387,6 +2416,11 @@ def main(argv):
     port = DEFAULT_PORT
     open_browser = True
     host = "127.0.0.1"
+    # 启动时把 MC_ADMIN_PASS 和管理员哈希对一次（没配就只提示一句）
+    try:
+        accounts.sync_admin_password()
+    except Exception as exc:  # noqa: BLE001
+        print(f"[警告] 管理员密码同步失败（不影响启动）：{exc}")
     if "--port" in argv:
         port = int(argv[argv.index("--port") + 1])
     if "--host" in argv:

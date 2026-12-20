@@ -954,6 +954,67 @@
     });
   }
 
+  /* ---------------- 改密码：原密码 + 两遍新密码 ---------------- */
+  function pwMsg(text, kind) {
+    const el = $("pw-msg");
+    if (el) {
+      el.textContent = text || "";
+      el.className = "acc-msg" + (kind ? " " + kind : "");
+    }
+  }
+  function closePwBox() {
+    const box = $("pw-box");
+    if (box) box.style.display = "none";
+    ["pw-old", "pw-new", "pw-new2"].forEach((id) => {
+      const el = $(id);
+      if (el) el.value = "";
+    });
+    pwMsg("");
+    const go = $("btn-pw-go");
+    if (go) { go.disabled = false; go.textContent = "确认改密码"; }
+  }
+
+  if ($("btn-pw")) {
+    $("btn-pw").addEventListener("click", () => {
+      const box = $("pw-box");
+      if (box && box.style.display !== "none") { closePwBox(); return; }
+      closeDelBox();                       // 两个框别同时摊开
+      box.style.display = "";
+      pwMsg("先输原密码，再输两遍新密码。");
+      try { $("pw-old").focus(); } catch (e) { /* ignore */ }
+    });
+  }
+
+  if ($("btn-pw-cancel")) {
+    $("btn-pw-cancel").addEventListener("click", closePwBox);
+  }
+
+  if ($("btn-pw-go")) {
+    $("btn-pw-go").addEventListener("click", async () => {
+      const old = ($("pw-old").value || "");
+      const nw = ($("pw-new").value || "");
+      const nw2 = ($("pw-new2").value || "");
+      if (!old) { pwMsg("先填原密码", "err"); return; }
+      if (nw.length < 6) { pwMsg("新密码至少 6 位", "err"); return; }
+      if (nw !== nw2) { pwMsg("两遍新密码不一样", "err"); return; }
+      if (nw === old) { pwMsg("新密码和原密码一样，换一个", "err"); return; }
+      const btn = $("btn-pw-go");
+      btn.disabled = true;
+      btn.textContent = "正在改…";
+      try {
+        const res = await api("/api/account/password", { old: old, "new": nw });
+        if (res && res.token) setToken(res.token);   // 旧令牌全作废了，换上新的
+        closePwBox();
+        msg("密码改好了，其它设备需要重新登录。", "ok");
+        toast("密码已更新");
+      } catch (e) {
+        pwMsg(e.message || "改密码失败", "err");
+        btn.disabled = false;
+        btn.textContent = "确认改密码";
+      }
+    });
+  }
+
   /* 没登录时把顶栏导航收掉，只留左上角标志：新人进不来别的页 */
   function setGuest(on) {
     document.body.classList.toggle("mc-guest", !!on);
@@ -963,6 +1024,7 @@
     setGuest(false);      // 登录着：导航放出来（加号流程也算登录着）
     if (adding) return;   // 正在「登录其他账号」，别把表单顶回账号卡
     closeDelBox();        // 换人/重新登录后，注销框别留着
+    closePwBox();         // 改密码框也一样，别带着上一个人的输入
     $("card-login").style.display = "none";
     $("card-user").style.display = "";
     const cancelAdd = $("btn-cancel-add");

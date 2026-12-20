@@ -38,9 +38,14 @@ ADMIN_NAME = "MaestroCore"
 _ADMIN_PASS_ENV = (os.environ.get("MC_ADMIN_PASS") or "").strip()
 ADMIN_PASS_FROM_ENV = bool(_ADMIN_PASS_ENV)
 ADMIN_PASS = _ADMIN_PASS_ENV or secrets.token_urlsafe(12)
+# 环境变量和库里管理员密码不一致时认谁：默认认库（网页里刚改的密码不能被重启悄悄顶掉），
+# 想强制按环境变量重置就设 MC_ADMIN_PASS_FORCE=1。
+ADMIN_PASS_FORCE = (os.environ.get("MC_ADMIN_PASS_FORCE") or "").strip().lower() in ("1", "true", "yes", "on")
 
-# Bug 猎人专属码：只此一个，一次性（绑定第一个使用者）
-BUG_HUNTER_CODE = (os.environ.get("MC_BUG_HUNTER_CODE") or "BUG-HUNTER-2026").strip().upper()
+# Bug 猎人专属码：只此一个，一次性（绑定第一个使用者）。
+# 不给默认值：没配就是关着的。以前写死 "BUG-HUNTER-2026"，公开仓库里人人可见，
+# 谁先看到谁就能抢用。
+BUG_HUNTER_CODE = (os.environ.get("MC_BUG_HUNTER_CODE") or "").strip().upper()
 BUG_FILE = VAR_DIR / "bug_hunter.json"
 ITER = 120000
 
@@ -105,7 +110,12 @@ def _guard_save(data):
 
 
 def guard_wait(keys):
-    """返回还要等多少秒（0 表示没锁）"""
+    """返回还要等多少秒（0 表示没锁）。"""
+    with _LOCK:
+        return _guard_wait_locked(keys)
+
+
+def _guard_wait_locked(keys):
     now = int(time.time())
     g = _guard()
     wait = 0
@@ -117,6 +127,13 @@ def guard_wait(keys):
 
 
 def guard_fail(keys, max_fails=MAX_FAILS, lock=LOCK_SECONDS):
+    # 读-改-写整段在锁里：以前并发失败请求各自读到旧的 fails 再写回，
+    # 等于把「5 次锁定」放大成好多次尝试机会
+    with _LOCK:
+        _guard_fail_locked(keys, max_fails, lock)
+
+
+def _guard_fail_locked(keys, max_fails=MAX_FAILS, lock=LOCK_SECONDS):
     now = int(time.time())
     g = _guard()
     for k in keys:
@@ -138,25 +155,27 @@ def guard_fail(keys, max_fails=MAX_FAILS, lock=LOCK_SECONDS):
 
 
 def guard_left(keys):
-    now = int(time.time())
-    g = _guard()
-    left = MAX_FAILS
-    for k in keys:
-        rec = g.get(k) or {}
-        if rec.get("first") and now - int(rec["first"]) <= FAIL_WINDOW:
-            left = min(left, MAX_FAILS - int(rec.get("fails", 0)))
-    return max(0, left)
+    with _LOCK:
+        now = int(time.time())
+        g = _guard()
+        left = MAX_FAILS
+        for k in keys:
+            rec = g.get(k) or {}
+            if rec.get("first") and now - int(rec["first"]) <= FAIL_WINDOW:
+                left = min(left, MAX_FAILS - int(rec.get("fails", 0)))
+        return max(0, left)
 
 
 def guard_clear(keys):
-    g = _guard()
-    hit = False
-    for k in keys:
-        if k in g:
-            g.pop(k, None)
-            hit = True
-    if hit:
-        _guard_save(g)
+    with _LOCK:
+        g = _guard()
+        hit = False
+        for k in keys:
+            if k in g:
+                g.pop(k, None)
+                hit = True
+        if hit:
+            _guard_save(g)
 
 
 def reg_limit_hit(ip):
@@ -373,6 +392,81 @@ def issue_token(user):
     user["tokens"] = keep[-200:]
     user["token"] = tok
     return tok
+
+
+def change_password(user_id, old, new):
+    """改密码：先验原密码，成功后清掉这个账号的所有旧令牌，只发一枚新的给自己用。
+
+    以前根本没有改密入口，管理员那句「登录后请立刻改」是空承诺。
+    """
+    pwd_old = old or ""
+    pwd_new = new or ""
+    if len(pwd_new) < 6:
+        return {"ok": False, "msg": "新密码至少 6 位"}
+    if len(pwd_new) > 60:
+        return {"ok": False, "msg": "新密码太长了，60 位以内"}
+    if pwd_new == pwd_old:
+        return {"ok": False, "msg": "新密码和原密码一样，换一个"}
+    with _LOCK:
+        data = _store()
+        target = None
+        for u in data["users"]:
+            if u.get("id") == (user_id or "").strip():
+                target = u
+                break
+        if target is None:
+            return {"ok": False, "msg": "账号不存在"}
+        if not check_password(pwd_old, target.get("pass") or ""):
+            return {"ok": False, "msg": "原密码不对"}
+        target["pass"] = hash_password(pwd_new)
+        target["tokens"] = []
+        target["token"] = ""
+        tok = issue_token(target)
+        _save(data)
+        return {"ok": True, "msg": "密码已更新，其它设备需要重新登录", "token": tok}
+
+
+def sync_admin_password():
+    """让 MC_ADMIN_PASS 和管理员密码对账，别再「环境变量改了却一直生交无效」。
+
+    规则（避免两个方向互相打架）：
+    - 没配 MC_ADMIN_PASS：沿用 users.json 里的密码，只提示一句，不打印随机密码。
+    - 配了且和库里一致：什么也不做。
+    - 配了但和库里不一致：默认只告警（可能是你在网页里刚改过密码），
+      要按环境变量强制重置，加 MC_ADMIN_PASS_FORCE=1 重启即可。
+      强制重置会清空管理员的全部令牌，逼所有设备重新登录。
+    """
+    with _LOCK:
+        data = _store()
+        target = None
+        for u in data["users"]:
+            if (u.get("name") or "").lower() == ADMIN_NAME.lower():
+                target = u
+                break
+    if target is None:
+        return False
+    if not ADMIN_PASS_FROM_ENV:
+        print("[MaestroCore] 未配置 MC_ADMIN_PASS：沿用 users.json 里现有的管理员密码；"
+              "要重置就设置该环境变量后重启。", file=sys.stderr)
+        return False
+    if check_password(ADMIN_PASS, target.get("pass") or ""):
+        return False
+    if not ADMIN_PASS_FORCE:
+        print("[MaestroCore] 警告：MC_ADMIN_PASS 与库里的管理员密码不一致。"
+              "（可能你在网页里改过密码。）本次沿用库里的密码；"
+              "确实要按环境变量重置，请加 MC_ADMIN_PASS_FORCE=1 再重启。", file=sys.stderr)
+        return False
+    with _LOCK:
+        data = _store()
+        for u in data["users"]:
+            if u.get("id") == target.get("id"):
+                u["pass"] = hash_password(ADMIN_PASS)
+                u["tokens"] = []
+                u["token"] = ""
+                break
+        _save(data)
+    print("[MaestroCore] 已按 MC_ADMIN_PASS 强制重置管理员密码，旧登录令牌全部失效。", file=sys.stderr)
+    return True
 
 
 def login_as(user_id):
