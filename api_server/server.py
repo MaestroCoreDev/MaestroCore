@@ -709,6 +709,11 @@ def accounts_token_cookie(token, secure=False):
             "HttpOnly; SameSite=Lax" + ("; Secure" if secure else ""))
 
 
+def accounts_clear_cookie(secure=False):
+    """清 Cookie 的属性要和签发时一致，否则某些浏览器清不干净。"""
+    return "mc_auth=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax" + ("; Secure" if secure else "")
+
+
 def _ensure_access_key(wanted=None):
     """没有口令文件就生成一个，返回当前口令（空串表示服务是公开的）。"""
     key = _access_key()
@@ -1454,7 +1459,8 @@ class Handler(BaseHTTPRequestHandler):
                 "jobs": len(_jobs),
             })
         if route == "/api/usage":
-            uk = _user_key(self)
+            acct = _account(self)
+            uk = ("id_" + str(acct.get("id"))) if acct else _user_key(self)
             used, left = _quota_check(uk)
             return self._json({"used": used, "left": left, "limit": DAILY_LIMIT, "today": _today()})
         if route == "/api/sponsors":
@@ -1743,7 +1749,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:  # noqa: BLE001
                 pass
             return self._send(200, {"ok": True},
-                              extra={"Set-Cookie": "mc_auth=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"})
+                              extra={"Set-Cookie": accounts_clear_cookie(self._https())})
 
         if route == "/api/account/delete":
             # 注销账号：本人登录着 + 密码对才执行；动作写进审计日志再删，
@@ -1761,7 +1767,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(res, 400)
             _audit("account_delete", f'{res.get("name") or ""}|{res.get("id") or ""}', ip)
             return self._send(200, res,
-                              extra={"Set-Cookie": "mc_auth=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"})
+                              extra={"Set-Cookie": accounts_clear_cookie(self._https())})
 
         if route == "/api/history/delete":
             # 删除一条历史：动画在前端先播完，再调这里做物理删除
@@ -1818,7 +1824,8 @@ class Handler(BaseHTTPRequestHandler):
             # 管理员是自己人，不在免费次数这套规则里，直接放行（也不记他的账）
             acct = _account(self)
             skip_quota = bool(acct and accounts.is_admin(acct))
-            uk = _user_key(self)
+            # 登录了按账号记额度，和聊天接口用同一个桶；没登录才退回会话/IP
+            uk = ("id_" + str(acct.get("id"))) if acct else _user_key(self)
             ipk = _ip_key(self)
             if not skip_quota:
                 used, left = _quota_check(uk)
@@ -2023,7 +2030,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"text": text, "used": used, "left": left, "limit": DAILY_LIMIT})
 
         if route == "/api/usage":
-            uk = _user_key(self)
+            acct = _account(self)
+            uk = ("id_" + str(acct.get("id"))) if acct else _user_key(self)
             used, left = _quota_check(uk)
             return self._json({"used": used, "left": left, "limit": DAILY_LIMIT, "today": _today()})
 

@@ -198,28 +198,58 @@ def ask_with_provider(provider, summary, instrument=None, score_text=None, role=
         last_raw = raw
         cleaned = _strip_fence(raw)
         try:
-            return json.loads(cleaned), raw
+            parsed = json.loads(cleaned)
         except json.JSONDecodeError:
-            repaired = _try_repair_json(cleaned)
-            if repaired and isinstance(repaired, dict) and len(repaired) >= 3:
-                print("[警告] 模型输出不完整，已补全括号救回可用字段（建议复核一次）")
-                return repaired, raw
-            if attempt == 1:
-                print("[重试] 模型没返回合法 JSON，重新请求一次...")
+            parsed = None
+        if isinstance(parsed, dict):
+            return parsed, raw
+        if parsed is not None:
+            # JSON 合法但不是对象（[] / "ok" / 123）：下游全都按字典用，
+            # 以前这里直接 return，一进 _normalize 就 AttributeError
+            print(f"[警告] 模型返回的顶层是 {type(parsed).__name__}，不是对象，按解析失败处理")
+        repaired = _try_repair_json(cleaned)
+        if repaired and isinstance(repaired, dict) and len(repaired) >= 3:
+            print("[警告] 模型输出不完整，已补全括号救回可用字段（建议复核一次）")
+            return repaired, raw
+        if attempt == 1:
+            print("[重试] 模型没返回合法 JSON 对象，重新请求一次...")
 
     return {"raw": last_raw, "parse_error": "模型未返回合法 JSON，已保留原文"}, last_raw
 
 
 def _as_int(value, default=0, lo=None, hi=None):
     try:
-        n = int(float(value))
-    except (TypeError, ValueError):
+        n = float(value)
+        if n != n or n in (float("inf"), float("-inf")):     # NaN / inf 直接当无效
+            return default
+        n = int(n)
+    except (TypeError, ValueError, OverflowError):
         return default
     if lo is not None:
         n = max(lo, n)
     if hi is not None:
         n = min(hi, n)
     return n
+
+
+def _dict_items(value, limit, key_note="note"):
+    """集合字段统一成「字典列表」。
+
+    模型经常把对象列表写成字符串列表，或者混进数字、None。下游（后端打印、
+    前端 renderResult）全都按字典读 .get()，所以这里只放字典出去：
+    字符串救成 {key_note: 原文}，其它一律丢掉。
+    """
+    if not isinstance(value, list):
+        return []
+    out = []
+    for x in value:
+        if isinstance(x, dict):
+            out.append(dict(x))
+        elif isinstance(x, str) and x.strip():
+            out.append({key_note: x.strip()[:300]})
+        if len(out) >= limit:
+            break
+    return out
 
 
 def _normalize(result, summary):
@@ -229,6 +259,8 @@ def _normalize(result, summary):
     bpm 可能是 "快一点"、小节号可能是 9999。以前这些直接进节拍器和前端，
     一个字段不对整页就白屏。这里按类型逐个捏一遍，捏不出来的丢掉。
     """
+    if not isinstance(result, dict):          # 兜底：上层万一给了非字典
+        result = {}
     for key, default in (
         ("level", "未评定"), ("overview", ""), ("background", ""),
         ("ensemble_role", "无法判断"), ("solo_highlights", []),
@@ -240,13 +272,17 @@ def _normalize(result, summary):
     for key in ("level", "overview", "background", "ensemble_role", "tempo_notes"):
         if not isinstance(result.get(key), str):
             result[key] = str(result.get(key) or "")
-    result["solo_highlights"] = [str(x) for x in result.get("solo_highlights") or [] if x][:12]
-    result["hard_spots"] = [x for x in result.get("hard_spots") or [] if isinstance(x, (dict, str))][:20]
-    result["practice_blocks"] = [x for x in result.get("practice_blocks") or [] if isinstance(x, (dict, str))][:20]
+    # 这三组下游都在 .get()，只放字典出去（字符串救成 {note: 原文}）
+    result["solo_highlights"] = _dict_items(result.get("solo_highlights"), 12)
+    result["hard_spots"] = _dict_items(result.get("hard_spots"), 20)
+    result["practice_blocks"] = _dict_items(result.get("practice_blocks"), 20)
 
     total = max(1, _as_int(summary.get("total_measures"), 1))
+    raw_plan = result.get("metronome_plan")
+    if not isinstance(raw_plan, list):
+        raw_plan = []
     plan = []
-    for item in (result.get("metronome_plan") or []):
+    for item in raw_plan:
         if not isinstance(item, dict):
             continue
         entry = {k: v for k, v in item.items() if isinstance(k, str)}
@@ -310,10 +346,13 @@ def _align_plan_to_tempo(result, summary):
         segs.append({"start_measure": start, "end_measure": end, "bpm": bpm})
 
     old = result.get("metronome_plan") or []
+    times = summary.get("time_map") or []
     plan = []
     for seg in segs:
         tip = None
         for item in old:
+            if not isinstance(item, dict):
+                continue
             a = int(item.get("start_measure", 1))
             b = int(item.get("end_measure", 1))
             overlap = min(b, seg["end_measure"]) - max(a, seg["start_measure"]) + 1
@@ -323,8 +362,14 @@ def _align_plan_to_tempo(result, summary):
         entry.update({"start_measure": seg["start_measure"],
                       "end_measure": seg["end_measure"],
                       "bpm": seg["bpm"]})
-        entry.setdefault("beats", 4)
-        entry.setdefault("beat_type", 4)
+        # 拍号也跟着谱面真值走：以前只改 bpm，AI 把 3/4 说成 4/4 时，
+        # 节拍器整段按 4 拍重音，听着就是错的。
+        beats, beat_type = 4, 4
+        for ts in times:
+            if int(ts.get("measure") or 1) <= seg["start_measure"]:
+                beats, beat_type = int(ts.get("beats") or 4), int(ts.get("beat_type") or 4)
+        entry["beats"] = beats
+        entry["beat_type"] = beat_type
         plan.append(entry)
 
     result["metronome_plan"] = plan
@@ -546,11 +591,17 @@ def analyze_music_with_ai(xml_path=None, model_name="doubao", save=True,
     if result["ensemble_role"]:
         print(f"    声部角色：{result['ensemble_role']}")
     for solo in result["solo_highlights"]:
+        if not isinstance(solo, dict):
+            continue
         print(f"    ★ {solo.get('type', '重点段')} {solo.get('measures')}｜{solo.get('note')}")
     for blk in result["practice_blocks"]:
+        if not isinstance(blk, dict):
+            continue
         print(f"    第 {blk.get('measures')} 小节｜{blk.get('tempo_bpm')} BPM｜"
               f"{blk.get('focus')}｜{blk.get('tips')}")
     for spot in result["hard_spots"]:
+        if not isinstance(spot, dict):
+            continue
         print(f"    难点 {spot.get('measures')}：{spot.get('why')} -> {spot.get('how')}")
     if result["tempo_notes"]:
         print(f"    速度：{result['tempo_notes']}")

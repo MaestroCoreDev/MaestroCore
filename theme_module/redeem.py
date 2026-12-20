@@ -22,8 +22,13 @@ import os
 import pathlib
 import secrets
 import sys
+import threading
 
 sys.dont_write_bytecode = True
+
+# 发码和核销都是「读文件→改→写回」，两个请求同时进来会都看到 used_by 为空，
+# 同一个码就能被两个账号解锁。整段读改写放在同一把锁里。
+_LOCK = threading.RLock()
 
 MODULE_DIR = pathlib.Path(__file__).resolve().parent
 APP_ROOT = MODULE_DIR.parent
@@ -116,7 +121,10 @@ def _load_issued():
 
 
 def _save_issued(items):
-    ISSUED_FILE.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+    """先写临时文件再 os.replace：写到一半也不会把整个清单写坏。"""
+    tmp = ISSUED_FILE.with_name(ISSUED_FILE.name + ".tmp")
+    tmp.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, ISSUED_FILE)
 
 
 def _raw_of(code):
@@ -124,6 +132,12 @@ def _raw_of(code):
 
 
 def issue(count=5, note=""):
+    """生成一批一次性兑换码（外面套锁，见 _issue_locked）。"""
+    with _LOCK:
+        return _issue_locked(count, note)
+
+
+def _issue_locked(count=5, note=""):
     """生成一批一次性兑换码并记进清单。
 
     每批带一个 batch 编号，前端可以只复制「这一批」，
@@ -167,6 +181,11 @@ def find_issued(code):
 
 def consume(code, user_id):
     """把码标成已用。返回 (成功?, 提示)。"""
+    with _LOCK:
+        return _consume_locked(code, user_id)
+
+
+def _consume_locked(code, user_id):
     import datetime
     raw = _raw_of(code)
     items = _load_issued()

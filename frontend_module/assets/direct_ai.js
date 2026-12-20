@@ -83,9 +83,16 @@
 
   /* 走服务端代理：Key 不下发，按天限额 */
   MC.aiViaServer = async function (opts) {
+    // 服务端要的是登录账号。Cookie 被清掉、或者浏览器不收 Cookie 时，
+    // 只剩 localStorage 里的令牌也能认证，所以这里显式带一份 X-MC-Auth。
+    // （X-MC-User 服务端早就不看了，留着只会让人以为它有用）
+    const tok = (localStorage.getItem("mc.auth") || "").trim();
+    const headers = { "Content-Type": "application/json" };
+    if (tok) headers["X-MC-Auth"] = tok;
     const resp = await fetch("/api/chat", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-MC-User": uid() },
+      credentials: "same-origin",
+      headers,
       body: JSON.stringify({
         system: opts.system,
         user: opts.user,
