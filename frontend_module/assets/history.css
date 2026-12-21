@@ -84,7 +84,7 @@
   border: 0 !important;
   box-shadow: none !important;
   pointer-events: none;
-  transform-origin: 50% 50%;
+  transform-origin: 50% 0;   /* 从上边往下塌：底边抬起来，下面的行才接得上 */
   will-change: transform, opacity;
   contain: layout paint;
 }
@@ -98,8 +98,7 @@
   transition: none !important;
   animation: none !important;
 }
-/* 克隆体里的卡片必须是实底，否则「往中间夹」只看得到字被裁，
-   根本认不出一张卡片在收。这里强制定成常态卡片色。 */
+/* 克隆体里的卡片必须是实底，否则看下去只剩一片透明。 */
 .rec-ghost .item {
   background: linear-gradient(180deg,
       color-mix(in srgb, var(--mc-accent) 12%, #fff),
@@ -107,7 +106,7 @@
   border: 1px solid color-mix(in srgb, var(--mc-accent) 26%, var(--mc-border)) !important;
   box-shadow: 0 4px 12px color-mix(in srgb, var(--mc-accent) 12%, transparent) !important;
 }
-/* 第二阶段：收成竖线之后亮一下，把线背后的光点起来 */
+/* 塌到 0 之前一点微光，避免最后几像素糊成一条脏边 */
 .rec-ghost.is-dissolving .item {
   box-shadow: 0 0 12px color-mix(in srgb, var(--mc-accent) 55%, transparent),
               0 0 3px color-mix(in srgb, var(--mc-accent) 40%, #fff) !important;
@@ -228,14 +227,28 @@
   background: rgba(255, 255, 255, .6);
   color: var(--mc-text);
 }
-.mc-del-cancel:hover { background: #fff; border-color: color-mix(in srgb, var(--mc-accent) 35%, var(--mc-border)); }
-.mc-del-confirm {
-  border: 1px solid rgba(214, 128, 120, .42);
-  background: linear-gradient(180deg, #f0a29a, #e28b82);
-  color: #fff;
-  box-shadow: 0 8px 18px rgba(214, 128, 120, .18), inset 0 1px 0 rgba(255, 255, 255, .55);
+.mc-del-cancel:hover {
+  background: var(--mc-surface, #fff);
+  border-color: color-mix(in srgb, var(--mc-accent) 35%, var(--mc-border));
 }
-.mc-del-confirm:hover { filter: brightness(1.04); }
+/* 确认删除：正红（红领巾那种），不是粉。悬停必须自己写 background，
+   否则会被 base.css 的全局 button:hover（浅 accent 底）顶掉，变成一整块白。 */
+.mc-del-confirm {
+  border: 1px solid #c8161d;
+  background: linear-gradient(180deg, #ef3a33, #d8181f);
+  color: #fff;
+  box-shadow: 0 8px 18px rgba(200, 22, 29, .26), inset 0 1px 0 rgba(255, 255, 255, .28);
+}
+.mc-del-confirm:hover,
+.mc-del-confirm:focus-visible {
+  background: linear-gradient(180deg, #f5483f, #c8141b);
+  border-color: #b5121a;
+  color: #fff;
+}
+.mc-del-confirm:active {
+  background: linear-gradient(180deg, #d81a21, #b31017);
+  transform: translateY(1px);
+}
 .mc-del-confirm:disabled { opacity: .6; cursor: wait; }
 
 /* 删除失败/离线提示：底部浮一条，不打断当前页面 */

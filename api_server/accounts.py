@@ -156,26 +156,34 @@ def _guard_fail_locked(keys, max_fails=MAX_FAILS, lock=LOCK_SECONDS):
 
 def guard_left(keys):
     with _LOCK:
-        now = int(time.time())
-        g = _guard()
-        left = MAX_FAILS
-        for k in keys:
-            rec = g.get(k) or {}
-            if rec.get("first") and now - int(rec["first"]) <= FAIL_WINDOW:
-                left = min(left, MAX_FAILS - int(rec.get("fails", 0)))
-        return max(0, left)
+        return _guard_left_locked(keys)
+
+
+def _guard_left_locked(keys):
+    now = int(time.time())
+    g = _guard()
+    left = MAX_FAILS
+    for k in keys:
+        rec = g.get(k) or {}
+        if rec.get("first") and now - int(rec["first"]) <= FAIL_WINDOW:
+            left = min(left, MAX_FAILS - int(rec.get("fails", 0)))
+    return max(0, left)
 
 
 def guard_clear(keys):
     with _LOCK:
-        g = _guard()
-        hit = False
-        for k in keys:
-            if k in g:
-                g.pop(k, None)
-                hit = True
-        if hit:
-            _guard_save(g)
+        _guard_clear_locked(keys)
+
+
+def _guard_clear_locked(keys):
+    g = _guard()
+    hit = False
+    for k in keys:
+        if k in g:
+            g.pop(k, None)
+            hit = True
+    if hit:
+        _guard_save(g)
 
 
 def reg_limit_hit(ip):
@@ -565,45 +573,43 @@ def login(username, password, ip=""):
     if not name:
         return {"ok": False, "msg": "先填用户名"}
     keys = ["u:" + name.lower()] + (["ip:" + ip] if ip else [])
-    wait = guard_wait(keys)
-    if wait > 0:
-        return {"ok": False, "msg": f"尝试次数太多，{wait} 秒后再来", "wait": wait, "locked": True}
-
+    # 查锁定 → 验密码 → 记失败/清锁定 整段都在同一把锁里。
+    # 以前这三步各自加锁，并发请求能一起通过「没被锁」的检查，再各自去试密码，
+    # 等于把「5 次锁定」放大成一批。PBKDF2 在锁内会串行化登录，登录本来就少，不心疼。
     with _LOCK:
+        wait = _guard_wait_locked(keys)
+        if wait > 0:
+            return {"ok": False, "msg": f"尝试次数太多，{wait} 秒后再来", "wait": wait, "locked": True}
+
         data = _store()
         target = None
         for u in data["users"]:
             if (u.get("name") or "").lower() == name.lower():
                 target = u
                 break
-    stored = target.get("pass") if target else DUMMY_HASH
-    matched = check_password(password, stored)
-    if not matched:
-        # 账号维度锁得严（5 次 / 锁 10 分钟）；IP 维度只做软节流（30 次 / 歇 60 秒），
-        # 免得同一台机器、同一个 Wi-Fi 下的人被连坐
-        guard_fail(["u:" + name.lower()])
-        if ip:
-            guard_fail(["ip:" + ip], max_fails=IP_MAX_FAILS, lock=60)
-        return {"ok": False, "msg": "用户名或密码错误", "fails_left": guard_left(keys)}
-    if not target:
-        # 理论上不会走到（哈希都通过了说明恒等），保险起见再判一次
-        guard_fail(keys)
-        return {"ok": False, "msg": "用户名或密码错误"}
+        stored = target.get("pass") if target else DUMMY_HASH
+        matched = check_password(password, stored)
+        if not matched:
+            # 账号维度锁得严（5 次 / 锁 10 分钟）；IP 维度只做软节流（30 次 / 歇 60 秒），
+            # 免得同一台机器、同一个 Wi-Fi 下的人被连坐
+            _guard_fail_locked(["u:" + name.lower()])
+            if ip:
+                _guard_fail_locked(["ip:" + ip], max_fails=IP_MAX_FAILS, lock=60)
+            return {"ok": False, "msg": "用户名或密码错误", "fails_left": _guard_left_locked(keys)}
+        if not target:
+            # 理论上不会走到（哈希都通过了说明恒等），保险起见再判一次
+            _guard_fail_locked(keys)
+            return {"ok": False, "msg": "用户名或密码错误"}
 
-    guard_clear(keys)
-    with _LOCK:
-        data2 = _store()
-        for u in data2["users"]:
-            if (u.get("name") or "").lower() == name.lower():
-                # 密码对了但账号被管理员封了：不发令牌，直接挡回去
-                if is_banned(u):
-                    return {"ok": False, "msg": "您的账号已被管理员封禁",
-                            "banned": True, "http": 403}
-                tok = issue_token(u)          # 发新令牌，老的继续有效（多端同时在线）
-                u["last_login"] = time.strftime("%Y-%m-%d %H:%M:%S")
-                _save(data2)
-                return _public(u, tok)
-    return {"ok": False, "msg": "用户名或密码错误"}
+        _guard_clear_locked(keys)
+        # 密码对了但账号被管理员封了：不发令牌，直接挡回去
+        if is_banned(target):
+            return {"ok": False, "msg": "您的账号已被管理员封禁",
+                    "banned": True, "http": 403}
+        tok = issue_token(target)          # 发新令牌，老的继续有效（多端同时在线）
+        target["last_login"] = time.strftime("%Y-%m-%d %H:%M:%S")
+        _save(data)
+        return _public(target, tok)
 
 
 def verify_token(token):

@@ -2072,6 +2072,9 @@ class Handler(BaseHTTPRequestHandler):
             if not user:
                 return self._json({"ok": False, "msg": "先登录账号再兑换"}, 401)
             norm = (code or "").strip().upper().replace(" ", "")
+            # 空码直接拒：BUG_HUNTER_CODE 没配时是空字符串，"" == "" 会让人白拿最高主题
+            if not norm:
+                return self._json({"ok": False, "msg": "请输入兑换码"}, 400)
             ip = _client_ip(self)
             fkey = f"{user.get('id')}:{ip}"
             now_ts = time.time()
@@ -2089,7 +2092,8 @@ class Handler(BaseHTTPRequestHandler):
                         _redeem_fails[fkey] = [now_ts, 1]
                     else:
                         rec[1] += 1
-            if norm == accounts.BUG_HUNTER_CODE:            # Bug 猎人码（一次性，绑账号）
+            bug_code = accounts.BUG_HUNTER_CODE
+            if bug_code and hmac.compare_digest(norm, bug_code):   # Bug 猎人码（一次性，绑账号）
                 ok, msg = accounts.unlock_aura(user.get("id"))
                 fresh = accounts.verify_token(_token(self))
                 if not ok:

@@ -409,17 +409,29 @@
       aiBtn.onclick = async () => {
         if (!MC.aiStream) { aiOut.textContent = "AI 模块没加载，刷新一下。"; return; }
         if (!MC.aiReady || !MC.aiReady()) {
-          aiOut.textContent = "还没配 Key。去「设置 → AI 通道」填一个，几秒钟就好。";
+          // 页面刚打开时探过一次，可能那时候还没登录/额度变了；点之前再问一遍
+          if (MC.aiProbe) { try { await MC.aiProbe(); } catch (_) {} }
+        }
+        if (!MC.aiReady || !MC.aiReady()) {
+          const st = MC.aiStatus;
+          aiOut.textContent =
+            st === 401 ? "先登录账号再来讲解——站内通道的 Key 在服务器上，登录才用得了。"
+            : st === 429 ? "今天的免费次数用完了，明天再来；也可以去「设置 → AI 通道」填自己的 Key。"
+            : st === -1 ? "连不上服务器，检查一下网络再点。"
+            : "AI 通道没开：登录账号走站内通道，或在「设置 → AI 通道」填一个自己的 Key。";
           return;
         }
         aiBtn.disabled = true;
         aiOut.textContent = "";
         try {
-          await MC.aiStream({
+          const text = await MC.aiStream({
             system: "你是乐队指导老师，说话短、具体、能直接照着练。用中文。",
             user: MC.aiPromptFromResult(payload),
             onDelta: (_piece, acc) => { aiOut.textContent = acc; },
           });
+          if (!text || !String(text).trim()) {
+            aiOut.textContent = "模型这次一个字都没返回，再点一次试试；要是连着两次，就是服务端通道出问题了。";
+          }
         } catch (e) {
           aiOut.textContent = "调用失败：" + e.message;
         } finally {
@@ -1009,8 +1021,8 @@
       const first = new Map();
       rows.forEach((r) => first.set(r, r.getBoundingClientRect()));
 
-      // 1) 先把整行（卡片 + 垃圾桶）克隆一份钉在原位置，只让它向中间收缩；
-      //    真身立刻退出布局，下面的行才有“空缺”可以 FLIP。
+      // 1) 整行克隆一份钉在原位置，只做纵向塌缩；真身立刻退出布局，
+      //    下面的行才有“空缺”可以往上挤。
       const r = row.getBoundingClientRect();
       const ghost = row.cloneNode(true);
       ghost.classList.add("rec-ghost");
@@ -1021,70 +1033,52 @@
       ghost.style.height = r.height + "px";
       document.body.appendChild(ghost);
       // onfinish 在极少数后台标签页里可能不触发，兜一个定时器保证克隆体一定清掉
-      setTimeout(() => ghost.remove(), reduceMotion ? 80 : 1320);
+      setTimeout(() => ghost.remove(), reduceMotion ? 80 : 620);
       row.style.display = "none";
       row.classList.add("is-deleting");
 
-      // 幽灵只留"卡壳"：文字、徽章、垃圾桶全隐藏，但占位不变，卡片尺寸不会塌
-      ghost.querySelectorAll(".title, .body, .badge, .rec-del").forEach((n) => {
+      // 只把垃圾桶藏掉，文字留着 —— 让用户看着这一条被「压扁」才认得出发生了什么
+      ghost.querySelectorAll(".rec-del").forEach((n) => {
         n.style.visibility = "hidden";
       });
 
-      // 【阶段一 · 收缩】640ms：和灵动岛收起那一下同速，左右两边向中间夹，夹成一根竖线
+      // 【塌缩】整行从上边往下压到 0 高：底边一路抬起来，下面的行正好跟着补位
+      const dur = reduceMotion ? 1 : 300;
+      const ease = "cubic-bezier(.4,0,.22,1)";
       const collapse = ghost.animate([
-        { transform: "scaleX(1) scaleY(1)", offset: 0 },
-        { transform: "scaleX(.62) scaleY(.996)", offset: .45 },
-        { transform: "scaleX(.16) scaleY(.972)", offset: .84 },
-        { transform: "scaleX(.012) scaleY(.93)", offset: 1 },
-      ], {
-        duration: reduceMotion ? 1 : 640,
-        easing: "cubic-bezier(.38,.06,.2,1)",
-        fill: "forwards",
-      });
+        { transform: "scaleY(1)", opacity: 1, offset: 0 },
+        { transform: "scaleY(.55)", opacity: 1, offset: .55 },
+        { transform: "scaleY(.12)", opacity: .9, offset: .88 },
+        { transform: "scaleY(0)", opacity: 0, offset: 1 },
+      ], { duration: dur, easing: ease, fill: "forwards" });
+      collapse.onfinish = () => ghost.remove();
 
-      // 【阶段二 · 消散】640–940ms：先亮一下（box-shadow 由 CSS 类给），再淡成 0。
-      // 只动 opacity，不碰 filter —— filter 每帧都要重新栅格化整个克隆体，是卡顿元凶。
-      setTimeout(() => ghost.classList.add("is-dissolving"), reduceMotion ? 0 : 640);
-      const dissolve = reduceMotion ? null : ghost.animate([
-        { opacity: 1 },
-        { opacity: .82, offset: .3 },
-        { opacity: 0 },
-      ], {
-        duration: 300,
-        delay: 640,
-        easing: "ease-out",
-        fill: "both",
-      });
-      (dissolve || collapse).onfinish = () => ghost.remove();
-
-      // FLIP：隐藏这一行之后，剩下的行从旧位置滑到新位置
+      // 下面这些行同步往上挤，跟塌缩用同一条曲线、同一个时长，接缝才对得上
       const remaining = rows.filter((x) => x !== row);
       remaining.forEach((x, i) => {
         const oldTop = first.get(x).top;
         const newTop = x.getBoundingClientRect().top;
         const dy = oldTop - newTop;
         if (Math.abs(dy) > 1 && !reduceMotion) {
-          // 【阶段三 · 补位】620ms 起 320ms，果冻回弹往上顶
           x.animate([
             { transform: `translateY(${dy}px)` },
             { transform: "translateY(0)" },
           ], {
-            duration: 320,
-            delay: 620,
-            easing: "cubic-bezier(.2,1.5,.35,1)",
+            duration: dur,
+            easing: ease,
             fill: "backwards",
           });
         }
         // 编号立刻换成新序号，行往上补的时候轻轻弹一下
         setRowNo(x, String(i + 1).padStart(2, "0"));
-        bounceNo(x, 620 + i * 26);
+        bounceNo(x, 300 + i * 22);
       });
       if (!remaining.length) {
         host.innerHTML = '<div class="empty">还没有历史记录，先跑一次谱子。</div>';
       }
 
-      // 等收缩 + 消散 + 补位全部播完，再落库删除
-      await sleep(reduceMotion ? 40 : 1080);
+      // 等塌缩 + 补位播完，再落库删除
+      await sleep(reduceMotion ? 40 : 340);
 
       if (window.MC_PREVIEW) {
         row.remove();

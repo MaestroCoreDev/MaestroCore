@@ -43,14 +43,21 @@
   /* 有服务端就用服务端（Key 在服务器上，用户什么都不用填）；
      没有（比如现在这台机器回环被拦）就退回浏览器直连自己的 Key */
   MC.aiServer = false;
+  MC.aiStatus = 0;   // 0 没问过 / 200 可用 / 401 没登录 / 429 额度用完 / -1 连不上
   MC.aiProbe = function () {
-    if (window.MC_PREVIEW) return Promise.resolve(false);
-    return fetch("/api/usage", { headers: { "X-MC-User": uid() } })
+    // 以前这里遇到离线预览就直接返回 false，还只带 X-MC-User（服务端早就不看了），
+    // 结果本地启动/没登录时永远被判成「没配 Key」。现在带上真令牌和 Cookie 去问。
+    const tok = (localStorage.getItem("mc.auth") || "").trim();
+    const headers = {};
+    if (tok) headers["X-MC-Auth"] = tok;
+    return fetch("/api/usage", { credentials: "same-origin", headers })
       .then((r) => {
+        MC.aiStatus = r.status;
         MC.aiServer = r.ok;
-        return MC.aiServer;
+        return r.ok;
       })
       .catch(() => {
+        MC.aiStatus = -1;
         MC.aiServer = false;
         return false;
       });
@@ -225,7 +232,20 @@
     const blocks = (ai.practice_blocks || [])
       .slice(0, 8)
       .map(function (b) {
-        return b.measures + "：" + (b.focus || "");
+        return (b.measures || "?") + "：" + (b.focus || b.note || "");
+      })
+      .join("；");
+    // 难点和独奏段也带上：以前只给节拍器和练习块，模型手里没料，只能回一句「信息不足」
+    const hard = (ai.hard_spots || [])
+      .slice(0, 5)
+      .map(function (h) {
+        return (h.measures || "?") + "：" + (h.note || h.reason || h.focus || "");
+      })
+      .join("；");
+    const solo = (ai.solo_highlights || [])
+      .slice(0, 4)
+      .map(function (x) {
+        return (x.measures || "?") + "：" + (x.type || "") + " " + (x.note || "");
       })
       .join("；");
     return [
@@ -233,8 +253,11 @@
       "声部：" + ((payload && payload.instrument) || "未知"),
       "规模：" + (s.total_measures || 0) + " 小节 / " + (s.total_notes || 0) + " 音符",
       "已判定的难度：" + (ai.level || "未评定"),
+      "整曲说明：" + (ai.overview || s.overview || "无"),
       "现有节拍器分段：" + (plan || "无"),
       "现有练习分块：" + (blocks || "无"),
+      "已知难点：" + (hard || "无"),
+      "独奏/重点段：" + (solo || "无"),
       "",
       "请写一段「今天怎么练」的说明：先给 3 步练习顺序（每步一句话，写清小节号和速度），",
       "再点出最容易翻车的 1 个地方和应对办法。不要复述上面的数据，不要客套。",
