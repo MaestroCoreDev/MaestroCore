@@ -182,6 +182,19 @@ class TempoRangeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             xml_summary.parse_tempo_spec("1:301")
 
+    def test_tempo_basis_by_source(self):
+        # ocr 也是谱面真值，文案按来源区分（边角补修 1）
+        for src, want in (("manual", "手填速度"),
+                          ("image", "谱面速度（版面分析）"),
+                          ("ocr", "谱面速度（自动识别）")):
+            with self.subTest(src=src):
+                summary = {"total_measures": 4,
+                           "tempo_map": [{"measure": 1, "bpm": 96}],
+                           "time_map": [{"measure": 1, "beats": 4, "beat_type": 4}],
+                           "tempo_source": src}
+                out = ai_analyzer._align_plan_to_tempo({"metronome_plan": []}, summary)
+                self.assertEqual(out.get("tempo_basis"), want)
+
 
 if __name__ == "__main__":
     unittest.main()

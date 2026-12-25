@@ -897,17 +897,25 @@
     }
     disarmLa();
     const who = currentName();
-    try { await api("/api/account/logout_all", {}); } catch (e) { /* 网络不通也照走，至少本地清掉 */ }
+    let confirmed = false;
+    try {
+      const r = await api("/api/account/logout_all", {});
+      confirmed = !!(r && r.ok);
+    } catch (e) { confirmed = false; }   // 请求没到服务器：别的设备其实还登着
     setToken("");
     setName("");
-    dropAccount(who);   // 全部会话都作废了，本机这个号也摘掉
+    dropAccount(who);   // 本机先清掉，至少这台不再用旧令牌
     $("card-user").style.display = "none";
     $("card-login").style.display = "";
     $("status").textContent = "未登录";
     setGuest(true);
     applyMode("login");
     capReset();
-    msg("已退出全部设备，重新登录才能用", "ok");
+    if (confirmed) {
+      msg("已退出全部设备，重新登录才能用", "ok");
+    } else {
+      msg("本机已退出，但服务器没确认，其它设备可能还登着——检查网络后再试一次", "err");
+    }
     if (window.MC && MC.applyTheme) MC.applyTheme();
   });
 

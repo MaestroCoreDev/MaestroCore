@@ -566,12 +566,14 @@ def analyze_music_with_ai(xml_path=None, model_name="doubao", save=True,
         result["ai_error"] = ai_error
         result["overview"] = result.get("overview") or "这次 AI 讲解没连上，谱面识别与节拍器分段已保存。"
 
-    # 谱面速度是真值：小节分段和 BPM 一律按它来，AI 的 BPM 只当参考
-    if summary.get("tempo_source") in ("image", "manual"):
+    # 谱面速度是真值：小节分段和 BPM 一律按它来，AI 的 BPM 只当参考。
+    # ocr 也是谱面真值（detect_tempos 读出 ≥2 个标记时），同样要对齐，
+    # 不然 tempo_map 是 OCR 的、metronome_plan 还是 AI 猜的，前后打架。
+    if summary.get("tempo_source") in ("image", "manual", "ocr"):
         result = _align_plan_to_tempo(result, summary)
 
-    # 只在谱面真没读出速度（0 或 1 个标记、也不是版面分析/手填）时，才拿 AI 的分段兜底
-    if summary.get("tempo_source") not in ("image", "manual") \
+    # 只在谱面真没读出速度（0 或 1 个标记、也不是版面分析/手填/OCR）时，才拿 AI 的分段兜底
+    if summary.get("tempo_source") not in ("image", "manual", "ocr") \
             and len(summary.get("tempo_ocr") or []) <= 1 and not tempo_spec:
         plan = result.get("metronome_plan") or []
         total = summary.get("total_measures") or 0
