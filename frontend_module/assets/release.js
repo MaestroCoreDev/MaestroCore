@@ -1,4 +1,5 @@
-/* MaestroCore 更新说明：大版本首次进站弹窗；设置页「查看更新」可以一版一版往回翻 */
+/* MaestroCore 更新说明：每升一版，登录用户进识别页弹一次；看过就不再弹，等下一版再弹。
+   设置页「查看更新」可以一版一版往回翻，回看不算看过。 */
 (function () {
   "use strict";
 
@@ -6,8 +7,10 @@
   const LIST_KEY = "mc.seenReleases"; // 新版：记一整个列表，按版本号约定哪天弹
 
   // 新的一条加在数组最前面，越往下越旧。
-  // major: true = 大版本，进站时弹；没标 major 的小更新只在「查看更新」里翻得到，不弹。
-  // 版本节奏（用户定的）：小修小功能先攒着，攒够 20 个才升一位小版本，升之前先问用户；
+  // 弹窗规则（2026-12-25 用户定的）：每升一版都弹，不分大小版本；只在识别页（index.html，
+  // 也就是站点默认落地页）弹；未登录被锁在账号页时不弹，登录/注册后进了识别页才弹；
+  // 弹出来就算看过，同一版不再弹，等下一版再弹。major 字段只是历史标记，不再决定弹不弹。
+  // 版本节奏：小修小功能先攒着，攒够 20 个才升一位小版本，升之前先问用户；
   // 中版本、大版本由用户开口再说。别一改就进版本号。
   const RELEASES = [
     {
@@ -163,9 +166,7 @@
     }[c]));
   }
 
-  const newestMajor = () => RELEASES.find((r) => r.major);
-
-  // 1.0.1 是这一版；如果历史里还留着更早的条目，越往后越旧
+  // 历史条目越往后越旧；弹窗只认 RELEASES[0]（最新一版）
   const TOTAL = RELEASES.length;
 
   function cardHtml(rel, idx) {
@@ -282,11 +283,17 @@
 
     const seenSet = readSeen();
 
-    // 只有大版本弹：找数组里最新的一条 major，没看过就弹它；小更新永远不弹
-    const newestMajor = RELEASES.find((r) => r.major);
-    if (!newestMajor) return;
-    if (seenSet.has(newestMajor.version)) return;
-    open(newestMajor);
+    // 只在识别页弹：站点根路径 "/" 和 index.html 都是识别页（默认落地页）。
+    // 账号页、历史页、结果页等一律不弹；未登录上面已经拦掉了。
+    const page = location.pathname.split("/").pop() || "index.html";
+    if (page !== "index.html") return;
+
+    // 每版都弹：最新一版没看过就弹它；弹出来立刻记成看过，
+    // 中途刷新、关掉再进来都不再弹，等下一版再弹。
+    const latest = RELEASES[0];
+    if (!latest || seenSet.has(latest.version)) return;
+    markSeen(latest.version);
+    open(latest);
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
