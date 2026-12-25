@@ -382,6 +382,11 @@ def _align_plan_to_tempo(result, summary):
     return result
 
 
+# 谱面真值来源：这些来源下节拍器分段必须按 tempo_map 对齐，AI 只保留练习提示。
+# 抽成常量是为了让「ocr 也要对齐」这条分支能被回归测试钉住。
+SCORE_TRUTH_SOURCES = ("image", "manual", "ocr")
+
+
 def _plan_covers(plan, total):
     """R-04：AI 分段必须从第 1 小节起、首尾相接、一直铺到最后一小节。
     缺一段、叠一段、不从 1 开始，都不算覆盖全曲，不能拿去当节拍器方案。"""
@@ -569,11 +574,11 @@ def analyze_music_with_ai(xml_path=None, model_name="doubao", save=True,
     # 谱面速度是真值：小节分段和 BPM 一律按它来，AI 的 BPM 只当参考。
     # ocr 也是谱面真值（detect_tempos 读出 ≥2 个标记时），同样要对齐，
     # 不然 tempo_map 是 OCR 的、metronome_plan 还是 AI 猜的，前后打架。
-    if summary.get("tempo_source") in ("image", "manual", "ocr"):
+    if summary.get("tempo_source") in SCORE_TRUTH_SOURCES:
         result = _align_plan_to_tempo(result, summary)
 
     # 只在谱面真没读出速度（0 或 1 个标记、也不是版面分析/手填/OCR）时，才拿 AI 的分段兜底
-    if summary.get("tempo_source") not in ("image", "manual", "ocr") \
+    if summary.get("tempo_source") not in SCORE_TRUTH_SOURCES \
             and len(summary.get("tempo_ocr") or []) <= 1 and not tempo_spec:
         plan = result.get("metronome_plan") or []
         total = summary.get("total_measures") or 0

@@ -195,6 +195,26 @@ class TempoRangeTest(unittest.TestCase):
                 out = ai_analyzer._align_plan_to_tempo({"metronome_plan": []}, summary)
                 self.assertEqual(out.get("tempo_basis"), want)
 
+    def test_ocr_multi_tempo_really_aligned(self):
+        # 分支测试：ocr + 多个速度标记时，AI 的整曲计划必须被 OCR 真值重排，
+        # 不能只改文案。常量里少了 ocr 这条就会挂。
+        self.assertIn("ocr", ai_analyzer.SCORE_TRUTH_SOURCES)
+        summary = {
+            "total_measures": 12,
+            "tempo_source": "ocr",
+            "tempo_map": [{"measure": 1, "bpm": 96}, {"measure": 7, "bpm": 120}],
+            "time_map": [{"measure": 1, "beats": 3, "beat_type": 4},
+                         {"measure": 7, "beats": 4, "beat_type": 4}],
+        }
+        ai = {"metronome_plan": [
+            {"start_measure": 1, "end_measure": 12, "bpm": 60, "beats": 4, "beat_type": 4}]}
+        out = ai_analyzer._align_plan_to_tempo(ai, summary)
+        plan = out["metronome_plan"]
+        self.assertEqual([(p["start_measure"], p["end_measure"], p["bpm"]) for p in plan],
+                         [(1, 6, 96), (7, 12, 120)])
+        self.assertEqual(plan[0]["beats"], 3)    # 拍号也跟 OCR 真值
+        self.assertEqual(plan[1]["beats"], 4)
+
 
 if __name__ == "__main__":
     unittest.main()
