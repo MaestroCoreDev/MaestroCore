@@ -49,6 +49,14 @@ BUG_HUNTER_CODE = (os.environ.get("MC_BUG_HUNTER_CODE") or "").strip().upper()
 BUG_FILE = VAR_DIR / "bug_hunter.json"
 ITER = 120000
 
+# R-02：认证会话单独存，只存 sha256 哈希，明文令牌不再落盘。
+# 注意 var/sessions.json 已经被「历史归属」(_sess_folders) 占用，认证会话另起名。
+SESSIONS_FILE = VAR_DIR / "auth_sessions.json"
+SESSION_ABS_SECONDS = 30 * 24 * 3600    # 绝对寿命 30 天，到点必须重登
+SESSION_IDLE_SECONDS = 7 * 24 * 3600    # 连续 7 天没用过也过期
+SESSION_TOUCH_EVERY = 300               # last_seen 写盘节流：同一枚最多 5 分钟写一次
+SESSION_MAX_PER_USER = 200              # 一个账号最多留这么多设备会话
+
 
 # ---------------------------------------------------------------- 存取
 def _read(path, default):
@@ -338,6 +346,7 @@ def delete_user(user_id, password, ip=""):
             return {"ok": False, "msg": "密码不对"}
         name = target.get("name") or ""
         data["users"].pop(idx)
+        _drop_sessions_locked(uid)                # 账号没了，会话也不能留
         _save(data)
         return {"ok": True, "id": uid, "name": name, "msg": "账号已注销"}
 
@@ -378,7 +387,8 @@ def take_notice(user):
 
 
 def valid_tokens(user):
-    """这个账号现在还认的令牌：列表里的都算，老字段 token 也算（兜底）。"""
+    """这个账号现在还认的**老式明文**令牌：列表里的都算，老字段 token 也算（兜底）。
+    新令牌一律走 auth_sessions.json 的哈希，不再进这里。"""
     ts = user.get("tokens")
     if not isinstance(ts, list):
         ts = []
@@ -388,17 +398,52 @@ def valid_tokens(user):
     return out
 
 
+def _tok_hash(tok):
+    return hashlib.sha256((tok or "").encode("utf-8")).hexdigest()
+
+
+def _sessions():
+    return _read(SESSIONS_FILE, {})
+
+
+def _sessions_save(data):
+    _write(SESSIONS_FILE, data)
+
+
+def _drop_sessions_locked(uid, keep_hash=None):
+    """清掉某账号的全部认证会话（可保留当前设备那一枚）。返回清掉的数量。
+    调用方必须已持有 _LOCK。"""
+    sess = _sessions()
+    gone = [h for h, r in sess.items()
+            if r.get("uid") == uid and h != keep_hash]
+    for h in gone:
+        sess.pop(h, None)
+    if gone:
+        _sessions_save(sess)
+    return len(gone)
+
+
 def issue_token(user):
-    """发一个新令牌，但**不清掉老的**：
-    以前一个账号只留最新一枚，手机一登录电脑就被挤掉，本机切到那个号就
-    显示“登录已失效”、还得重新输密码——这就是那个毛病。
-    现在最多留 200 枚（基本等于不淘汰）：一个账号在手机、电脑、平板、
-    无痕窗口、几个浏览器、外加脚本测试里各登一次也不会互相挤掉。
-    以前只留 5 枚，来回登几次就把自己踢下线，看着就像“登录老超时”。"""
+    """发一个新令牌：只把 sha256 哈希写进 auth_sessions.json，明文不再进 users.json。
+    老的明文令牌仍留在 users.json 里，verify_token 第一次认出来时迁移成哈希并删掉明文
+    （兼容阶段：新旧都认，谁都不用被迫重登）。
+    一个账号最多留 200 枚会话，超了淘汰最旧的；多端同时在线互不挤掉。"""
     tok = secrets.token_hex(24)
-    keep = valid_tokens(user)[-199:] + [tok]
-    user["tokens"] = keep[-200:]
-    user["token"] = tok
+    now = int(time.time())
+    with _LOCK:
+        sess = _sessions()
+        uid = user.get("id")
+        # 顺手清掉已过期的，免得文件无限膨胀
+        sess = {h: r for h, r in sess.items()
+                if int(r.get("expires_at", 0)) > now
+                and now - int(r.get("last_seen", 0)) <= SESSION_IDLE_SECONDS}
+        mine = sorted(((h, r) for h, r in sess.items() if r.get("uid") == uid),
+                      key=lambda kv: int(kv[1].get("created_at", 0)))
+        for h, _ in mine[:max(0, len(mine) - (SESSION_MAX_PER_USER - 1))]:
+            sess.pop(h, None)
+        sess[_tok_hash(tok)] = {"uid": uid, "created_at": now, "last_seen": now,
+                                "expires_at": now + SESSION_ABS_SECONDS}
+        _sessions_save(sess)
     return tok
 
 
@@ -429,6 +474,7 @@ def change_password(user_id, old, new):
         target["pass"] = hash_password(pwd_new)
         target["tokens"] = []
         target["token"] = ""
+        _drop_sessions_locked(target.get("id"))   # 改密 = 全部旧会话作废
         tok = issue_token(target)
         _save(data)
         return {"ok": True, "msg": "密码已更新，其它设备需要重新登录", "token": tok}
@@ -471,6 +517,7 @@ def sync_admin_password():
                 u["pass"] = hash_password(ADMIN_PASS)
                 u["tokens"] = []
                 u["token"] = ""
+                _drop_sessions_locked(u.get("id"))   # 强制重置同样清掉全部会话
                 break
         _save(data)
     print("[MaestroCore] 已按 MC_ADMIN_PASS 强制重置管理员密码，旧登录令牌全部失效。", file=sys.stderr)
@@ -616,28 +663,87 @@ def verify_token(token):
     token = (token or "").strip()
     if len(token) < 20:
         return None
-    for u in _store()["users"]:
-        if token in valid_tokens(u):
-            return u
-    return None
+    h = _tok_hash(token)
+    now = int(time.time())
+    with _LOCK:
+        sess = _sessions()
+        rec = sess.get(h)
+        if rec is not None:
+            # 绝对过期 / 闲置过期，到点就撤，拿到旧令牌也进不来
+            if now > int(rec.get("expires_at", 0)) or now - int(rec.get("last_seen", 0)) > SESSION_IDLE_SECONDS:
+                sess.pop(h, None)
+                _sessions_save(sess)
+                return None
+            data = _store()
+            user = next((u for u in data["users"] if u.get("id") == rec.get("uid")), None)
+            if user is None:                      # 账号已注销，会话跟着作废
+                sess.pop(h, None)
+                _sessions_save(sess)
+                return None
+            if now - int(rec.get("last_seen", 0)) >= SESSION_TOUCH_EVERY:
+                rec["last_seen"] = now            # 节流：5 分钟内不重复写盘
+                _sessions_save(sess)
+            return user
+        # 兼容阶段：老明文令牌还在 users.json 里，第一次命中就迁移成哈希会话并删掉明文
+        data = _store()
+        for u in data["users"]:
+            ts = valid_tokens(u)
+            if token in ts:
+                u["tokens"] = [t for t in ts if t != token]
+                if u.get("token") == token:
+                    u["token"] = ""
+                sess[h] = {"uid": u.get("id"), "created_at": now, "last_seen": now,
+                           "expires_at": now + SESSION_ABS_SECONDS}
+                _save(data)
+                _sessions_save(sess)
+                return u
+        return None
 
 
 def logout(token):
     """只注销这一枚令牌，别的设备/别的账号一点不受影响。"""
     token = (token or "").strip()
-    data = _store()
     hit = False
-    for u in data["users"]:
-        ts = valid_tokens(u)
-        if token in ts:
-            ts = [t for t in ts if t != token]
-            u["tokens"] = ts
-            if u.get("token") == token:
-                u["token"] = ts[-1] if ts else ""
+    legacy = False
+    with _LOCK:
+        sess = _sessions()
+        h = _tok_hash(token)
+        if h in sess:
+            sess.pop(h, None)
+            _sessions_save(sess)
             hit = True
-    if hit:
-        _save(data)
+        data = _store()
+        for u in data["users"]:
+            ts = valid_tokens(u)
+            if token in ts:
+                ts = [t for t in ts if t != token]
+                u["tokens"] = ts
+                if u.get("token") == token:
+                    u["token"] = ts[-1] if ts else ""
+                hit = True
+                legacy = True
+        if legacy:
+            _save(data)
     return hit
+
+
+def logout_all(user_id):
+    """退出全部设备：清掉这个账号的所有认证会话 + 老明文令牌。
+    调用后所有设备（含当前这台）都要重新登录。"""
+    uid = (user_id or "").strip()
+    if not uid:
+        return {"ok": False, "msg": "缺少账号 id"}
+    with _LOCK:
+        n = _drop_sessions_locked(uid)
+        data = _store()
+        for u in data["users"]:
+            if u.get("id") == uid:
+                n += len(valid_tokens(u))
+                u["tokens"] = []
+                u["token"] = ""
+                _save(data)
+                break
+    return {"ok": True, "revoked": n, "msg": "已退出全部设备，请重新登录"}
 
 
 # ---------------------------------------------------------------- 主题相关（按账号存）

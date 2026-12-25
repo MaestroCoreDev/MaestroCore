@@ -373,10 +373,33 @@ def _align_plan_to_tempo(result, summary):
         plan.append(entry)
 
     result["metronome_plan"] = plan
-    result["tempo_basis"] = "谱面速度（版面分析）"
+    # R-05：文案按速度来源说真话，手填/版面分析/自动识别不再一律写「版面分析」
+    src = summary.get("tempo_source")
+    result["tempo_basis"] = {"manual": "手填速度",
+                             "image": "谱面速度（版面分析）"}.get(src, "谱面速度（自动识别）")
     print("    [分段] 按谱面真值重排：" + "；".join(
         f"{p['start_measure']}-{p['end_measure']} {p['bpm']}BPM" for p in plan))
     return result
+
+
+def _plan_covers(plan, total):
+    """R-04：AI 分段必须从第 1 小节起、首尾相接、一直铺到最后一小节。
+    缺一段、叠一段、不从 1 开始，都不算覆盖全曲，不能拿去当节拍器方案。"""
+    if not plan or total < 1:
+        return False
+    try:
+        if int(plan[0].get("start_measure", 0)) != 1:
+            return False
+        cur = 1
+        for p in plan:
+            s = int(p.get("start_measure", 0))
+            e = int(p.get("end_measure", 0))
+            if s != cur or e < s:
+                return False
+            cur = e + 1
+        return cur == total + 1
+    except (TypeError, ValueError):
+        return False
 
 
 def _tempo_from_layout(page_paths):
@@ -457,7 +480,7 @@ def analyze_music_with_ai(xml_path=None, model_name="doubao", save=True,
 
     if tempo_spec:
         try:
-            summary = apply_tempo_override(summary, tempo_spec)
+            summary = apply_tempo_override(summary, tempo_spec, strict=True)
             print("    [速度] 人工指定：" + "；".join(
                 f"第 {t['measure']} 小节起 {t['bpm']} BPM" for t in summary["tempo_map"]))
         except ValueError as exc:
@@ -552,8 +575,7 @@ def analyze_music_with_ai(xml_path=None, model_name="doubao", save=True,
             and len(summary.get("tempo_ocr") or []) <= 1 and not tempo_spec:
         plan = result.get("metronome_plan") or []
         total = summary.get("total_measures") or 0
-        covered = bool(plan) and int(plan[0].get("start_measure", 1)) == 1 \
-            and int(plan[-1].get("end_measure", 0)) >= total
+        covered = _plan_covers(plan, total)
         if covered:
             spec = ",".join(
                 f"{int(p['start_measure'])}:{int(p['bpm'])}" for p in plan)
@@ -561,11 +583,33 @@ def analyze_music_with_ai(xml_path=None, model_name="doubao", save=True,
                 summary = apply_tempo_override(summary, spec)
                 summary["tempo_source"] = "ai"
                 summary["tempo_note"] = "谱面速度标记不完整，按 AI 判断的段落速度"
+                result["tempo_basis"] = "AI 判断的分段速度（谱面未标清）"
                 print("    [速度] 谱面没写清楚，改用 AI 的分段速度："
                       + "；".join(f"{p['start_measure']}-{p['end_measure']} 小节 {p['bpm']}BPM"
                                   for p in plan))
             except ValueError as exc:
                 print(f"    [速度] AI 分段速度套用失败：{exc}")
+        elif plan and total:
+            # R-04：AI 分段有缺口/重叠/没铺满，不能直接用，回退按谱面 tempo_map 的整曲方案
+            tempos = summary.get("tempo_map") or [{"measure": 1, "bpm": 120}]
+            times = summary.get("time_map") or []
+            fb = []
+            for i, t in enumerate(tempos):
+                start = int(t.get("measure") or 1)
+                end = int(tempos[i + 1]["measure"]) - 1 if i + 1 < len(tempos) else total
+                if end < start:
+                    continue
+                beats, beat_type = 4, 4
+                for ts in times:
+                    if int(ts.get("measure") or 1) <= start:
+                        beats, beat_type = int(ts.get("beats") or 4), int(ts.get("beat_type") or 4)
+                fb.append({"start_measure": start, "end_measure": end,
+                           "bpm": max(40, min(208, int(round(float(t.get("bpm") or 120)) * 0.7))),
+                           "beats": beats, "beat_type": beat_type})
+            if fb:
+                result["metronome_plan"] = fb
+                result["tempo_basis"] = "谱面速度（AI 分段不完整，已回退整曲方案）"
+                print("    [分段] AI 分段有缺口/重叠，回退按谱面速度的整曲方案")
 
     payload = {
         "source_file": os.path.basename(xml_path),

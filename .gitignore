@@ -83,3 +83,11 @@ logs/
 # 爱发电的封面和头像：是我自己的素材，不进仓库
 封面页.png
 头像.png
+
+# 审查/修复报告：含运维与验证细节，只留本地，绝不进仓库（R6 D-01）
+MaestroCore-修复报告*.md
+MaestroCore-修复报告*.docx
+MaestroCore-审查*.md
+MaestroCore-修复复核*.md
+*-报告-*.md
+*-报告-*.docx

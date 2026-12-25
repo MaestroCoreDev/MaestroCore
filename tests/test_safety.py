@@ -141,5 +141,47 @@ class TempAlignTest(unittest.TestCase):
             self.assertGreaterEqual(int(seg.get("bpm")), 40)
 
 
+class PlanCoverageTest(unittest.TestCase):
+    """R-04：AI 分段必须首尾相接铺满全曲，缺口/重叠/没从 1 开始都不算。"""
+
+    def test_plan_covers(self):
+        good = [{"start_measure": 1, "end_measure": 4},
+                {"start_measure": 5, "end_measure": 10}]
+        self.assertTrue(ai_analyzer._plan_covers(good, 10))
+        gap = [{"start_measure": 1, "end_measure": 4},
+               {"start_measure": 6, "end_measure": 10}]      # 缺第 5 小节
+        self.assertFalse(ai_analyzer._plan_covers(gap, 10))
+        overlap = [{"start_measure": 1, "end_measure": 5},
+                   {"start_measure": 5, "end_measure": 10}]  # 第 5 小节叠了
+        self.assertFalse(ai_analyzer._plan_covers(overlap, 10))
+        late = [{"start_measure": 2, "end_measure": 10}]     # 没从 1 开始
+        self.assertFalse(ai_analyzer._plan_covers(late, 10))
+        short = [{"start_measure": 1, "end_measure": 8}]     # 没铺到结尾
+        self.assertFalse(ai_analyzer._plan_covers(short, 10))
+        self.assertFalse(ai_analyzer._plan_covers([], 10))
+
+
+class TempoRangeTest(unittest.TestCase):
+    """R-05：手填速度越界要明确报错；谱面真值仍走宽范围再由节拍器夹取。"""
+
+    def test_strict_manual_range(self):
+        from ai_module import xml_summary
+        for bad in ("1:30", "1:220", "1:39", "1:209"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    xml_summary.parse_tempo_spec(bad, strict=True)
+        ok = xml_summary.parse_tempo_spec("1:96,13:120", strict=True)
+        self.assertEqual(len(ok), 2)
+
+    def test_score_truth_wide_range(self):
+        from ai_module import xml_summary
+        wide = xml_summary.parse_tempo_spec("1:30,9:240")   # 谱面真值允许 30–300
+        self.assertEqual(wide[0]["bpm"], 30)
+        with self.assertRaises(ValueError):
+            xml_summary.parse_tempo_spec("1:29")
+        with self.assertRaises(ValueError):
+            xml_summary.parse_tempo_spec("1:301")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -876,6 +876,41 @@
     if (window.MC && MC.applyTheme) MC.applyTheme();   // 退出后回默认配色
   });
 
+  /* ---------------- 退出全部设备：第一次点变红提醒，6 秒内再点一次才真执行 ---------------- */
+  let laArmed = false;
+  let laTimer = null;
+  function disarmLa() {
+    laArmed = false;
+    clearTimeout(laTimer);
+    const b = $("btn-logout-all");
+    if (b) { b.classList.remove("arm"); b.textContent = "退出全部设备"; }
+  }
+  $("btn-logout-all").addEventListener("click", async () => {
+    const b = $("btn-logout-all");
+    if (!laArmed) {
+      laArmed = true;
+      b.classList.add("arm");
+      b.textContent = "再点一次，全部设备都退出";
+      msg("会把这个账号在所有设备上的登录都清掉（包括这台），确定就再点一次。", "err");
+      laTimer = setTimeout(disarmLa, 6000);
+      return;
+    }
+    disarmLa();
+    const who = currentName();
+    try { await api("/api/account/logout_all", {}); } catch (e) { /* 网络不通也照走，至少本地清掉 */ }
+    setToken("");
+    setName("");
+    dropAccount(who);   // 全部会话都作废了，本机这个号也摘掉
+    $("card-user").style.display = "none";
+    $("card-login").style.display = "";
+    $("status").textContent = "未登录";
+    setGuest(true);
+    applyMode("login");
+    capReset();
+    msg("已退出全部设备，重新登录才能用", "ok");
+    if (window.MC && MC.applyTheme) MC.applyTheme();
+  });
+
   /* ---------------- 注销账号：按钮变红 → 再点一次才开输入框 ---------------- */
   let delArmed = false;
   let delArmTimer = null;
@@ -1025,6 +1060,7 @@
     if (adding) return;   // 正在「登录其他账号」，别把表单顶回账号卡
     closeDelBox();        // 换人/重新登录后，注销框别留着
     closePwBox();         // 改密码框也一样，别带着上一个人的输入
+    disarmLa();           // 「退出全部设备」的红色警告态也跟着复位
     $("card-login").style.display = "none";
     $("card-user").style.display = "";
     const cancelAdd = $("btn-cancel-add");

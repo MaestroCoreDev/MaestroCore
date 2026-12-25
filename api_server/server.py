@@ -1780,6 +1780,18 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True},
                               extra={"Set-Cookie": accounts_clear_cookie(self._https())})
 
+        if route == "/api/account/logout_all":
+            # 退出全部设备：把这个账号的所有会话都撤掉（含当前这台），都要重登
+            user = _account(self)
+            if not user:
+                return self._json({"ok": False, "msg": "先登录再操作"}, 401)
+            try:
+                res = accounts.logout_all(user.get("id"))
+            except Exception as exc:  # noqa: BLE001
+                return self._json({"ok": False, "msg": _err("退出出错：", exc)}, 500)
+            return self._send(200, res,
+                              extra={"Set-Cookie": accounts_clear_cookie(self._https())})
+
         if route == "/api/account/delete":
             # 注销账号：本人登录着 + 密码对才执行；动作写进审计日志再删，
             # 保证“账号删了但这次操作还查得到”这句承诺站得住
@@ -2067,7 +2079,11 @@ class Handler(BaseHTTPRequestHandler):
         if route == "/api/redeem":
             # 普通账号想解锁隐藏主题，只能拿爱发电兑换码来换（按账号记，不影响别人）
             payload = self._body_json()
-            code = (payload.get("code") or "").strip()
+            if not isinstance(payload, dict):
+                payload = {}
+            # code 可能是数字/对象/null：先统一转字符串再 strip，
+            # 不然 .strip() 直接抛 AttributeError，接口变 500（R6 复核提醒）
+            code = str(payload.get("code") or "").strip()
             user = _account(self)
             if not user:
                 return self._json({"ok": False, "msg": "先登录账号再兑换"}, 401)

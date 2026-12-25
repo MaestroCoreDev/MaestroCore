@@ -222,11 +222,14 @@ def summarize_musicxml(xml_path):
     return summary
 
 
-def parse_tempo_spec(spec):
+def parse_tempo_spec(spec, strict=False):
     """把 "1:96,13:120" 解析成 [{'measure':1,'bpm':96}, {'measure':13,'bpm':120}]。
 
-    会做基本校验：小节号从 1 起、速度在 30–300 之间、同一小节不许写两次。
+    会做基本校验：小节号从 1 起、同一小节不许写两次。
+    速度范围：默认 30–300（谱面真值，下游节拍器再夹到 40–208）；
+    strict=True 给手填入口用，直接要求 40–208，越界明确报错、不静默夹取（R-05）。
     """
+    lo, hi = (40, 208) if strict else (30, 300)
     tempos = []
     for part in str(spec).split(","):
         part = part.strip()
@@ -242,8 +245,9 @@ def parse_tempo_spec(spec):
             raise ValueError(f"速度格式不对：{part}，小节号和速度都要是数字") from None
         if measure < 1:
             raise ValueError(f"小节号要从 1 开始：{part}")
-        if not 30 <= value <= 300:
-            raise ValueError(f"速度超出范围（30–300）：{part}")
+        if not lo <= value <= hi:
+            tip = "手填速度要在节拍器能跑的 40–208 之间" if strict else "速度超出范围（30–300）"
+            raise ValueError(f"{tip}：{part}")
         if any(t["measure"] == measure for t in tempos):
             raise ValueError(f"同一小节写了两次速度：{measure}")
         tempos.append({"measure": measure, "bpm": value})
@@ -253,9 +257,9 @@ def parse_tempo_spec(spec):
     return tempos
 
 
-def apply_tempo_override(summary, spec):
+def apply_tempo_override(summary, spec, strict=False):
     """谱面上印的速度 homr 认不出来，这里用人工给的速度覆盖。"""
-    tempos = parse_tempo_spec(spec)
+    tempos = parse_tempo_spec(spec, strict=strict)
 
     # 人工只写了后半段（比如只给 13:120），前面那段沿用谱面原有速度，不能一律套第一个值
     if tempos[0]["measure"] > 1:
