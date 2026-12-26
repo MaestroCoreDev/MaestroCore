@@ -402,7 +402,7 @@ html[data-theme="极客绿"] .island,
 html[data-theme="极客绿"] .chip,
 html[data-theme="极客绿"] .badge,
 html[data-theme="极客绿"] .btn {
-  background: linear-gradient(160deg, rgba(6, 15, 10, .94), rgba(3, 9, 6, .92)) !important;
+  background: linear-gradient(160deg, rgba(4, 8, 6, .92), rgba(2, 4, 3, .90)) !important;
   border-color: rgba(0, 255, 102, .22) !important;
   box-shadow: 0 0 0 1px rgba(0, 255, 102, .06), 0 16px 38px rgba(0, 0, 0, .55),
               inset 0 1px 0 rgba(0, 255, 102, .10) !important;
@@ -558,6 +558,7 @@ html[data-theme="极客绿"] .page { position: relative; z-index: 2; }
 html[data-theme="极客绿"] .mc-fortune {
   background: linear-gradient(150deg, rgba(10, 34, 20, .95), rgba(4, 16, 10, .92)) !important;
   border-color: rgba(0, 255, 102, .38) !important;
+  color: #00FF66 !important;
   box-shadow: 0 0 20px rgba(0, 255, 102, .22), inset 0 1px 0 rgba(0, 255, 102, .18) !important;
 }
 html[data-theme="极客绿"] button.mc-fortune:hover,
