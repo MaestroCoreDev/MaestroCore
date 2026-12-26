@@ -110,6 +110,13 @@ def rectify_image(input_path, output_path):
     approx = cv2.approxPolyDP(c, 0.02 * peri, True)
     
     if len(approx) == 4:
+        # 装订条、桌边、阴影也会被 Canny 圈成一个「四边形」：以前不验面积，
+        # 直接把一条灰边 warp 成整张「矫正图」（几百字节的空图），HOMR 自然一个音符都找不到。
+        quad_area = cv2.contourArea(approx)
+        if quad_area < 0.25 * img.shape[0] * img.shape[1]:
+            print("找到的四边形太小（多半是桌边/装订条），不裁，直接输出整图。")
+            _imwrite(output_path, img)
+            return True
         pts = approx.reshape(4, 2)
         rect = np.zeros((4, 2), dtype="float32")
         s = pts.sum(axis=1)

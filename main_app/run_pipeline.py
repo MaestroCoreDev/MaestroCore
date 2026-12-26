@@ -164,66 +164,112 @@ def _run_pipeline_impl(input_paths=None, tempo_spec=None, instrument=None, provi
     homr_dir = os.path.join(app_root, "homr_module", "homr-main")
 
     # 识别过程很吵，日志收进 temp_debug，终端只留一行会跳秒的进度
-    log_file = None
     log_path = os.path.join(str(debug_store.path()), "homr.log") if debug_store and debug_store.path() else None
     if log_path:
-        log_file = open(log_path, "w", encoding="utf-8", errors="ignore")
+        try:
+            open(log_path, "w", encoding="utf-8", errors="ignore").close()
+        except OSError:
+            log_path = None
     try:
         from progress import Ticker
         ticker = Ticker("正在识别中", "已识别")
     except Exception:  # noqa: BLE001
         ticker = None
 
-    # homr 的输出文件名跟着第一张图走；先把上一次的同名 XML 删掉，
-    # 否则这次识别失败时，判断「有没有生成」会误把旧谱当成新结果
-    result_xml = os.path.splitext(rectified_paths[0])[0] + ".musicxml"
-    try:
-        if os.path.exists(result_xml):
-            os.remove(result_xml)
-    except OSError as exc:
-        print(f"    [警告] 旧 MusicXML 删不掉：{exc}")
-
     # 关键：只给子进程设 cwd，绝不 os.chdir 改自己的进程。
     # 以前识别一开始就把整个服务的工作目录挪进 homr，异常时还回不来，
     # 别的页面/任务读相对路径就会全部错位。
     env = os.environ.copy()
     env["PYTHONPATH"] = homr_dir + os.pathsep + env.get("PYTHONPATH", "")
-    proc = subprocess.Popen([sys.executable, "-m", "homr.main", *rectified_paths],
-                            cwd=homr_dir, env=env,
-                            stdout=log_file or subprocess.DEVNULL,
-                            stderr=subprocess.STDOUT)
 
-    if ticker:
-        ticker.start()
-    # 加死线：以前 homr 卡住（坏图/内存不足）会一直等下去，前端就永远停在
-    # 「识别中」，用户只能刷新，锁也一直不释放。
-    # 单页给 10 分钟：CPU 跑整页总谱时一个谱表就要几秒，300 秒会在第 7 个谱表被砍。
-    max_wait = max(600, 420 * page_count)
-    deadline = time.time() + max_wait
-    timed_out = False
-    while proc.poll() is None:
-        if time.time() > deadline:
-            timed_out = True
-            try:
-                proc.kill()
-                proc.wait(timeout=10)
-            except (OSError, subprocess.TimeoutExpired):
-                pass
-            break
-        time.sleep(0.2)
-    if ticker:
-        ticker.stop()
-    if log_file:
-        log_file.close()
+    def _homr_once(paths):
+        """跑一遍 HOMR，返回 (xml 路径, 是否超时, 退出码)。日志追加进同一个 homr.log。"""
+        # homr 的输出文件名跟着第一张图走；先删上一次的同名 XML，
+        # 否则这次失败时会误把旧谱当成新结果
+        xml = os.path.splitext(paths[0])[0] + ".musicxml"
+        try:
+            if os.path.exists(xml):
+                os.remove(xml)
+        except OSError as exc:
+            print(f"    [警告] 旧 MusicXML 删不掉：{exc}")
+        lf = open(log_path, "a", encoding="utf-8", errors="ignore") if log_path else None
+        p = subprocess.Popen([sys.executable, "-m", "homr.main", *paths],
+                             cwd=homr_dir, env=env,
+                             stdout=lf or subprocess.DEVNULL,
+                             stderr=subprocess.STDOUT)
+        if ticker:
+            ticker.start()
+        # 加死线：以前 homr 卡住（坏图/内存不足）会一直等下去，前端就永远停在
+        # 「识别中」，用户只能刷新，锁也一直不释放。
+        # 单页给 10 分钟：CPU 跑整页总谱时一个谱表就要几秒，300 秒会在第 7 个谱表被砍。
+        max_wait = max(600, 420 * len(paths))
+        deadline = time.time() + max_wait
+        timed_out = False
+        while p.poll() is None:
+            if time.time() > deadline:
+                timed_out = True
+                try:
+                    p.kill()
+                    p.wait(timeout=10)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+                break
+            time.sleep(0.2)
+        if ticker:
+            ticker.stop()
+        if lf:
+            lf.close()
+        return xml, timed_out, p.returncode
 
+    def _rotate_pages(paths, deg):
+        """把矫正图整体转一个角度再喂 HOMR；读不到图就返回 None 放弃这轮。"""
+        try:
+            import cv2
+        except ImportError:
+            return None
+        code = {180: cv2.ROTATE_180, 90: cv2.ROTATE_90_CLOCKWISE,
+                270: cv2.ROTATE_90_COUNTERCLOCKWISE}[deg]
+        outs = []
+        for src in paths:
+            im = cv2.imread(src)
+            if im is None:
+                return None
+            dst = os.path.splitext(src)[0] + f"_r{deg}.png"
+            if not cv2.imwrite(dst, cv2.rotate(im, code)):
+                return None
+            outs.append(dst)
+        return outs
+
+    result_xml, timed_out, rc = _homr_once(rectified_paths)
     if timed_out:
-        print(f"    [中断] HOMR 超过 {max_wait} 秒没出结果，已强制结束。")
+        print(f"    [中断] HOMR 超过 {max(600, 420 * page_count)} 秒没出结果，已强制结束。")
         print(f"    识别日志留在：{log_path}" if log_path else "")
         return None
-    print(f"    识别完成（进程退出码 {proc.returncode}）")
+    print(f"    识别完成（进程退出码 {rc}）")
 
-    # homr 的输出文件名跟着第一张图走
-    result_xml = os.path.splitext(rectified_paths[0])[0] + ".musicxml"
+    # 手机倒着拍、横着拍太常见了：HOMR 报「一个音符/谱号都没找到」时，
+    # 把矫正图转 180/90/270 再各试一遍，谁先出谱用谁，别让用户自己对方向。
+    if not os.path.exists(result_xml):
+        sig = ""
+        if log_path and os.path.exists(log_path):
+            try:
+                sig = open(log_path, encoding="utf-8", errors="ignore").read()[-2000:]
+            except OSError:
+                sig = ""
+        if "No noteheads or clefs found" in sig or "Found 0 noteheads" in sig:
+            for deg in (180, 90, 270):
+                rot = _rotate_pages(rectified_paths, deg)
+                if not rot:
+                    break
+                print(f"    这一遍没认出音符，把图转 {deg}° 再试…")
+                xml2, to2, rc2 = _homr_once(rot)
+                if to2:
+                    continue
+                if os.path.exists(xml2):
+                    rectified_paths = rot
+                    result_xml = xml2
+                    print(f"    转 {deg}° 后认出来了（退出码 {rc2}）")
+                    break
 
     if not os.path.exists(result_xml):
         print("[中断] HOMR 没有生成 MusicXML，后面两步跳过。")

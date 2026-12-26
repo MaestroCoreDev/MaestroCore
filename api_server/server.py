@@ -1077,7 +1077,8 @@ def _run_pipeline_job(job_id, payload, owner="", quota_keys=()):
         if not result:
             # 以前这里会退回上一次的旧结果，页面看起来“识别成功了”，其实什么都没写进历史。
             # 直接报错，前端才会提示失败，不会拿旧曲名糊弄人。
-            raise RuntimeError("这次没有产出新结果（HOMR 或 AI 环节没跑通），历史记录也不会新增。")
+            raise RuntimeError("这次没有产出新结果（HOMR 或 AI 环节没跑通），历史记录也不会新增。"
+                               "倒着拍/横着拍会自动转方向重试；仍失败的话把谱子正对镜头、光线匀一点再拍一张。")
 
         # 这一单新产生的历史文件夹记到本人（账号或会话）名下，别人看不到
         after = {r.get("folder") for r in _index_records() if r.get("folder")}
