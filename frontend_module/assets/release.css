@@ -152,6 +152,7 @@ html.mc-rel-lock body { overflow: hidden !important; }
   .mc-rel-card::after {
     content: ""; position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
     width: 36px; height: 4px; border-radius: 2px;
+    background: var(--mc-text-muted, #8a8d96);
     background: color-mix(in srgb, var(--mc-text-muted, #8a8d96) 45%, transparent);
     pointer-events: none;
   }

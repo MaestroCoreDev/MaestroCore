@@ -154,7 +154,8 @@
   transform: scale(.94) translateY(8px);
   opacity: 0;
   transition: transform .24s cubic-bezier(.2, 1.25, .35, 1), opacity .16s ease;
-  will-change: transform, opacity;
+  /* 不常驻 will-change：藏着的弹窗也占一层合成层内存；
+     transform/opacity 过渡期间浏览器会自己提层 */
 }
 .mc-del-mask.open .mc-del-card { transform: scale(1) translateY(0); opacity: 1; }
 .mc-del-card:focus { outline: none; }

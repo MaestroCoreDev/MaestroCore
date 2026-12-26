@@ -28,6 +28,14 @@
     background-attachment: scroll;      /* iOS 上 fixed 背景会掉帧 */
     -webkit-overflow-scrolling: touch;
     overscroll-behavior-y: contain;
+    /* iOS / 鸿蒙 ArkWeb 上细字发虚，抗锯齿开一档更干净 */
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* 双击缩放会让每次点按都等 300ms 判定；manipulation 只留平移+捏合，
+     iOS / 安卓 / 鸿蒙点按立刻响应，跟桌面点击一个节奏 */
+  a, button, .shot, .item, .theme-item, .sw-row, .plan-line, .nav-links a {
+    touch-action: manipulation;
   }
 
   /* 圆形关闭叉：全局 button 的 min-height:44 会把 24/34 的圆压成椭圆，
@@ -42,6 +50,8 @@
     padding: env(safe-area-inset-top, 0px) max(12px, env(safe-area-inset-right, 0px)) 0 max(12px, env(safe-area-inset-left, 0px));
     gap: 6px;
     flex-wrap: nowrap;
+    /* 老 ArkWeb / 旧 iOS 不认 color-mix，先给一条实色兜底再覆盖 */
+    background: var(--mc-surface, #fff);
     background: color-mix(in srgb, var(--mc-surface, #fff) 88%, transparent);
     -webkit-backdrop-filter: blur(18px) saturate(150%);
     backdrop-filter: blur(18px) saturate(150%);
@@ -101,6 +111,7 @@
   .card {
     padding: 18px 16px;
     border-radius: 18px;
+    box-shadow: 0 4px 18px rgba(18, 20, 32, .10);
     box-shadow: 0 4px 18px color-mix(in srgb, var(--mc-accent) 7%, transparent);
   }
   .card + .card { margin-top: 12px; }
@@ -190,8 +201,7 @@
   .btn-ghost { height: 46px; }
 
   /* 输入框高度兜底统一放在文件后段那条全选择器规则里，这里不再重复写一遍 */
-  /* 勾选框本体只有 16px，改大一点，整行撑到 44 都能点 */
-  .switch { align-items: center; }
+  /* 勾选框本体只有 16px，改大一点，整行撑到 44 都能点（.switch 布局见节拍器段） */
   .switch label { min-height: 44px; display: flex; align-items: center; gap: 9px; }
   .switch input[type="checkbox"] { width: 20px; height: 20px; flex: none; margin: 0; }
 
@@ -303,7 +313,7 @@
     font-size: 14px;
     white-space: nowrap;
   }
-  .switch { justify-content: flex-start; font-size: 12.5px; line-height: 1.6; text-align: left; }
+  .switch { align-items: center; justify-content: flex-start; font-size: 12.5px; line-height: 1.6; text-align: left; }
 
   /* ---------------- 灵动岛 ----------------
      高度和触控面积重新配：50px 太高，48px 更贴近手机底部手势区 */
@@ -314,6 +324,10 @@
     border-radius: 26px;
     bottom: calc(12px + env(safe-area-inset-bottom, 0px));
     max-width: calc(100vw - 24px);
+    box-shadow:
+      0 10px 26px rgba(18, 20, 32, .14),
+      0 2px 8px rgba(18, 20, 32, .10),
+      inset 0 1px 0 rgba(255, 255, 255, .9);
     box-shadow:
       0 10px 26px color-mix(in srgb, var(--mc-accent) 18%, rgba(18, 20, 32, .14)),
       0 2px 8px rgba(18, 20, 32, .10),
@@ -581,6 +595,7 @@
   .mc-fortune-card::after, .mc-terms-card::after, .mc-del-card::after {
     content: ""; position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
     width: 36px; height: 4px; border-radius: 2px;
+    background: var(--mc-text-muted, #8a8d96);
     background: color-mix(in srgb, var(--mc-text-muted, #8a8d96) 45%, transparent);
     pointer-events: none;
   }

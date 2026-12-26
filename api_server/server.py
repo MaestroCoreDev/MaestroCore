@@ -357,7 +357,9 @@ def _sid_of(handler):
     if len(sid) >= 16:
         return sid, None
     sid = secrets.token_hex(12)
-    return sid, f"{SID_COOKIE}={sid}; Path=/; Max-Age=86400; HttpOnly; SameSite=Lax"
+    # 会话号跟登录令牌同待遇：HTTPS 下带 Secure，明文网络里抄不走
+    secure = getattr(handler, "_https", lambda: False)()
+    return sid, f"{SID_COOKIE}={sid}; Path=/; Max-Age=86400; HttpOnly; SameSite=Lax" + ("; Secure" if secure else "")
 
 
 class _JobLog(io.TextIOBase):
