@@ -507,26 +507,50 @@
         body.innerHTML = "";
         const flat = document.createElement("style");
         flat.textContent =
-          "#mc-priv-body .doc{max-width:none;margin:0;padding:2px 0 8px;}" +
-          "#mc-priv-body .doc .card{background:transparent;border:0;box-shadow:none;padding:0;border-radius:0;backdrop-filter:none !important;-webkit-backdrop-filter:none !important;}" +
-          "#mc-priv-body .doc .card::before{content:none !important;}" +
-          "#mc-priv-body .doc p,#mc-priv-body .doc li{opacity:1 !important;}" +
-          "#mc-priv-body .doc .sub{opacity:1 !important;color:var(--mc-text-muted);}" +
-          "#mc-priv-body .doc .sub{margin-bottom:14px;}" +
-          "#mc-priv-body .doc h2{margin:18px 0 8px;}" +
-          "#mc-priv-body .mc-priv-anim{opacity:1;transform:none;-webkit-font-smoothing:antialiased;}" +
+          "#mc-priv-body .mc-priv-h{margin:16px 0 6px;font-size:14px;font-weight:700;color:var(--mc-text);}" +
+          "#mc-priv-body .mc-priv-h:first-child{margin-top:2px;}" +
+          "#mc-priv-body .mc-rel-item{align-items:flex-start;}" +
+          "#mc-priv-body .mc-priv-txt{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;}" +
+          "#mc-priv-body .mc-rel-sum{margin-bottom:10px;}" +
+          "#mc-priv-body a{color:inherit;}" +
+          "#mc-priv-body code{font-size:12.5px;padding:1px 5px;border-radius:5px;background:rgba(127,127,127,.14);}" +
+          "#mc-priv-body .mc-priv-anim{opacity:1;transform:none;}" +
           ".mc-rel-mask.on #mc-priv-body .mc-priv-anim{animation:mcRelUp .5s cubic-bezier(.2,.9,.25,1) backwards;animation-delay:calc(var(--i,0)*55ms + 150ms);}" +
           "[data-anim='off'] #mc-priv-body .mc-priv-anim{animation:none;opacity:1;transform:none;}";
         body.appendChild(flat);
-        if (data.css) { const s = document.createElement("style"); s.textContent = data.css; body.appendChild(s); }
+        // 不再搬 privacy.html 的 .doc 样式和内层卡片：直接改用更新说明那套 mc-rel-* 排版，
+        // 只是把字换掉，渲染路径与更新说明完全一致，字边不再落在透明层上
         const wrap = document.createElement("div");
         wrap.innerHTML = data.html;
-        const mainEl = wrap.firstElementChild;
-        body.appendChild(mainEl);
+        const doc = wrap.firstElementChild;
         let i = 0;
-        mainEl.querySelectorAll(".sub, .card > *").forEach((el) => {
-          el.classList.add("mc-priv-anim"); el.style.setProperty("--i", i++);
-        });
+        const push = (el) => { el.classList.add("mc-priv-anim"); el.style.setProperty("--i", i++); body.appendChild(el); };
+        const item = (html) => {
+          const d = document.createElement("div");
+          d.className = "mc-rel-item";
+          d.innerHTML = '<span class="mc-rel-dot"></span><span class="mc-priv-txt">' + html + "</span>";
+          push(d);
+        };
+        const walk = (node) => {
+          Array.from(node.children).forEach((el) => {
+            const tag = el.tagName;
+            if (tag === "H1") return;
+            if (tag === "H2" || tag === "H3") {
+              const h = document.createElement("div");
+              h.className = "mc-priv-h"; h.textContent = el.textContent; push(h);
+            } else if (tag === "UL" || tag === "OL") {
+              Array.from(el.children).forEach((li) => item(li.innerHTML));
+            } else if (el.classList.contains("sub")) {
+              const s = document.createElement("p");
+              s.className = "mc-rel-sum"; s.innerHTML = el.innerHTML; push(s);
+            } else if (el.classList.contains("card")) {
+              walk(el);
+            } else {
+              item(el.innerHTML);
+            }
+          });
+        };
+        walk(doc);
       };
       if (privCache) render(privCache);
       else {
