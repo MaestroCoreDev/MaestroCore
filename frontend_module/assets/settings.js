@@ -456,8 +456,22 @@
     const priv = document.getElementById("btn-privacy");
     if (priv) priv.onclick = openPrivacy;
 
-    // 隐私说明弹窗：复用更新说明那套玻璃弹窗样式（mc-rel-*），内容现拉 privacy.html，
-    // 单一来源、不另存一份；只有右上角 × 和 Esc 能关，点空白不关，跟更新说明一致。
+    // 进设置页就在后台把 privacy.html 拉好解析好，点的时候直接画，不出现「加载中」。
+    // 内容仍以 privacy.html 为单一来源，改隐私页弹窗自动跟着变。
+    let privCache = null;
+    const parsePrivacy = (html) => {
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      const main = doc.querySelector("main.doc");
+      if (!main) return null;
+      const h1 = main.querySelector("h1"); if (h1) h1.remove();
+      const srcStyle = doc.querySelector("style");
+      return { html: main.outerHTML, css: srcStyle ? srcStyle.textContent : "" };
+    };
+    fetch("privacy.html", { cache: "no-cache" }).then((r) => r.text())
+      .then((html) => { privCache = parsePrivacy(html); }).catch(() => {});
+
+    // 隐私说明弹窗：复用更新说明那套玻璃弹窗（mc-rel-*）。点空白、右上角 ×、Esc 都能关；
+    // 打开时把背景冻在原滚动位置，不跳顶；内容带和更新说明一样的逐条上浮动画。
     function openPrivacy() {
       if (document.querySelector(".mc-rel-mask")) return;
       if (!document.querySelector('link[href*="release.css"]')) {
@@ -472,50 +486,69 @@
       mask.setAttribute("aria-label", "隐私说明");
       const card = document.createElement("div");
       card.className = "mc-rel-card";
+      card.style.background = "var(--mc-surface, #ffffff)";  // 实色，免得底下页脚透出来跟正文重叠
       card.innerHTML =
         '<div class="mc-rel-head"><span class="mc-rel-kicker">隐私说明</span>' +
-        '<button class="mc-rel-x" type="button" data-close aria-label="关闭隐私说明" title="关闭">' +
+        '<button class="mc-rel-x" type="button" data-close aria-label="关闭隐私说明" title="关闭" style="margin-left:auto">' +
         '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>' +
         '</button></div>' +
-        '<div class="mc-rel-body" id="mc-priv-body" style="padding-top:6px;padding-bottom:20px">' +
-        '<p style="font-size:13px;color:var(--mc-text-muted)">加载中…</p></div>';
+        '<div class="mc-rel-body" id="mc-priv-body" style="padding-top:6px;padding-bottom:26px"></div>';
       mask.appendChild(card);
       document.body.appendChild(mask);
+
+      // 冻住背景：body 固定并按当前滚动量上移，视觉停在原地，不会跳顶
       const scrollY = window.scrollY || window.pageYOffset || 0;
+      const bs = document.body.style;
+      bs.position = "fixed"; bs.top = "-" + scrollY + "px"; bs.left = "0"; bs.right = "0"; bs.width = "100%";
       document.documentElement.classList.add("mc-rel-lock");
       requestAnimationFrame(() => requestAnimationFrame(() => mask.classList.add("on")));
 
       const body = card.querySelector("#mc-priv-body");
-      fetch("privacy.html", { cache: "no-cache" }).then((r) => r.text()).then((html) => {
-        const doc = new DOMParser().parseFromString(html, "text/html");
-        const main = doc.querySelector("main.doc");
-        if (!main) { body.innerHTML = '<p style="font-size:13px;color:var(--mc-danger)">加载失败，请稍后再试。</p>'; return; }
-        const h1 = main.querySelector("h1"); if (h1) h1.remove();
-        const srcStyle = doc.querySelector("style");
+      const render = (data) => {
         body.innerHTML = "";
         const flat = document.createElement("style");
         flat.textContent =
           "#mc-priv-body .doc{max-width:none;margin:0;padding:2px 0 8px;}" +
           "#mc-priv-body .doc .card{background:transparent;border:0;box-shadow:none;padding:0;border-radius:0;}" +
           "#mc-priv-body .doc .sub{margin-bottom:14px;}" +
-          "#mc-priv-body .doc h2{margin:18px 0 8px;}";
+          "#mc-priv-body .doc h2{margin:18px 0 8px;}" +
+          "#mc-priv-body .mc-priv-anim{opacity:0;transform:translateY(8px);}" +
+          ".mc-rel-mask.on #mc-priv-body .mc-priv-anim{animation:mcRelUp .5s cubic-bezier(.2,.9,.25,1) both;animation-delay:calc(var(--i,0)*55ms + 150ms);}" +
+          "[data-anim='off'] #mc-priv-body .mc-priv-anim{animation:none;opacity:1;transform:none;}";
         body.appendChild(flat);
-        if (srcStyle) { const s = document.createElement("style"); s.textContent = srcStyle.textContent; body.appendChild(s); }
-        body.appendChild(main.cloneNode(true));
-      }).catch(() => { body.innerHTML = '<p style="font-size:13px;color:var(--mc-danger)">加载失败，请稍后再试。</p>'; });
+        if (data.css) { const s = document.createElement("style"); s.textContent = data.css; body.appendChild(s); }
+        const wrap = document.createElement("div");
+        wrap.innerHTML = data.html;
+        const mainEl = wrap.firstElementChild;
+        body.appendChild(mainEl);
+        let i = 0;
+        mainEl.querySelectorAll(".sub, .card > *").forEach((el) => {
+          el.classList.add("mc-priv-anim"); el.style.setProperty("--i", i++);
+        });
+      };
+      if (privCache) render(privCache);
+      else {
+        body.innerHTML = '<p style="font-size:13px;color:var(--mc-text-muted)">加载中…</p>';
+        fetch("privacy.html", { cache: "no-cache" }).then((r) => r.text()).then((html) => {
+          const data = parsePrivacy(html);
+          if (!data) { body.innerHTML = '<p style="font-size:13px;color:var(--mc-danger)">加载失败，请稍后再试。</p>'; return; }
+          privCache = data; render(data);
+        }).catch(() => { body.innerHTML = '<p style="font-size:13px;color:var(--mc-danger)">加载失败，请稍后再试。</p>'; });
+      }
 
       let closed = false;
       const close = () => {
         if (closed) return; closed = true;
         mask.classList.remove("on");
         document.documentElement.classList.remove("mc-rel-lock");
+        bs.position = ""; bs.top = ""; bs.left = ""; bs.right = ""; bs.width = "";
         window.scrollTo(0, scrollY);
         const done = () => mask.remove();
         if (document.documentElement.getAttribute("data-anim") === "off") done();
         else setTimeout(done, 240);
       };
       card.addEventListener("click", (e) => { if (e.target.closest("[data-close]")) close(); });
-      mask.addEventListener("click", (e) => e.stopPropagation());
+      mask.addEventListener("click", (e) => { if (e.target === mask) close(); });
       document.addEventListener("keydown", function keys(e) {
         if (!document.contains(mask)) { document.removeEventListener("keydown", keys); return; }
         if (e.key === "Escape") { close(); document.removeEventListener("keydown", keys); }

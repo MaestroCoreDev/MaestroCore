@@ -225,8 +225,10 @@
     paint(idx);
 
     document.body.appendChild(mask);
-    // 弹窗期间锁住底下的页面，滚轮/触控不会“漏”到设置页去
+    // 弹窗期间锁住底下的页面：body 固定并按当前滚动量上移，背景冻在原地不跳顶
     const scrollY = window.scrollY || window.pageYOffset || 0;
+    const bs = document.body.style;
+    bs.position = "fixed"; bs.top = "-" + scrollY + "px"; bs.left = "0"; bs.right = "0"; bs.width = "100%";
     document.documentElement.classList.add("mc-rel-lock");
     // 下一帧再上 on，才能跑出场动画
     requestAnimationFrame(() => requestAnimationFrame(() => mask.classList.add("on")));
@@ -238,6 +240,7 @@
       if (!keepUnseen) markSeen(startRel.version);   // 记的是这次弹出来的那一版
       mask.classList.remove("on");
       document.documentElement.classList.remove("mc-rel-lock");
+      bs.position = ""; bs.top = ""; bs.left = ""; bs.right = ""; bs.width = "";
       window.scrollTo(0, scrollY);
       const done = () => mask.remove();
       if (document.documentElement.getAttribute("data-anim") === "off") done();
@@ -253,8 +256,8 @@
       }
       if (e.target.closest("[data-close]")) close();
     });
-    mask.addEventListener("click", (e) => { e.stopPropagation(); });
-    // 点遮罩、点空白都不关，只有右上角那个 × / Esc 才关
+    mask.addEventListener("click", (e) => { if (e.target === mask) close(); });
+    // 点空白遮罩、右上角 ×、Esc 都能关
     document.addEventListener("keydown", function keys(e) {
       if (!document.contains(mask)) { document.removeEventListener("keydown", keys); return; }
       if (e.key === "Escape") { close(); document.removeEventListener("keydown", keys); }
