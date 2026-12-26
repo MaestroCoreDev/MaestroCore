@@ -174,7 +174,6 @@
   .field > span { font-size: 12.5px; }
   .field input, .field select, .field textarea {
     min-height: 48px;
-    font-size: 16px;
     border-radius: 12px;
     padding: 0 13px;
   }
@@ -279,7 +278,6 @@
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
   textarea,
   select {
-    font-size: 16px;
     min-height: 44px;
   }
   textarea { min-height: 96px; line-height: 1.6; }
@@ -354,7 +352,6 @@
      手机只跑 transform / opacity，动画时间略短；不再给整页挂长动画 */
   .page { animation-duration: .26s; }
   .page h1 { animation-duration: .34s; }
-  .card { animation-duration: .34s; }
   .shot, .item, .plan-line { transition-duration: .18s; }
   .island { transition-duration: .5s; }
 }
@@ -556,4 +553,26 @@
     -webkit-backdrop-filter: blur(12px) saturate(135%) !important;
     backdrop-filter: blur(12px) saturate(135%) !important;
   }
+}
+
+/* 手机端弹窗走 iOS 底部面板：贴底、只圆上面两角、顶上加一条抓手，
+   高度用 dvh 跟着地址栏/键盘收放；关闭圈放大到拇指好点。
+   放在 release.css 之后加载，同宽度下覆盖它的居中卡片写法。 */
+@media (max-width: 520px) {
+  .mc-rel-mask { padding: 0; align-items: flex-end; }
+  .mc-rel-card {
+    width: 100%; max-width: 100%;
+    max-height: 86vh; max-height: 86dvh;
+    border-radius: 22px 22px 0 0;
+    border-bottom: none;
+  }
+  .mc-rel-card::after {
+    content: ""; position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
+    width: 36px; height: 4px; border-radius: 2px;
+    background: color-mix(in srgb, var(--mc-text-muted, #8a8d96) 45%, transparent);
+    pointer-events: none;
+  }
+  .mc-rel-head { padding: 18px 18px 0; }
+  .mc-rel-x { width: 34px; height: 34px; }
+  .mc-rel-foot { padding: 12px 18px calc(14px + env(safe-area-inset-bottom, 0px)); }
 }
