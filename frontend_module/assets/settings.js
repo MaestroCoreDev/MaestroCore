@@ -476,7 +476,7 @@
       if (document.querySelector(".mc-rel-mask")) return;
       if (!document.querySelector('link[href*="release.css"]')) {
         const l = document.createElement("link");
-        l.rel = "stylesheet"; l.href = "assets/release.css?v=1277";
+        l.rel = "stylesheet"; l.href = "assets/release.css?v=1281";
         document.head.appendChild(l);
       }
       const mask = document.createElement("div");
@@ -511,8 +511,8 @@
           "#mc-priv-body .doc .card{background:transparent;border:0;box-shadow:none;padding:0;border-radius:0;}" +
           "#mc-priv-body .doc .sub{margin-bottom:14px;}" +
           "#mc-priv-body .doc h2{margin:18px 0 8px;}" +
-          "#mc-priv-body .mc-priv-anim{opacity:0;transform:translateY(8px);}" +
-          ".mc-rel-mask.on #mc-priv-body .mc-priv-anim{animation:mcRelUp .5s cubic-bezier(.2,.9,.25,1) both;animation-delay:calc(var(--i,0)*55ms + 150ms);}" +
+          "#mc-priv-body .mc-priv-anim{opacity:1;transform:none;-webkit-font-smoothing:antialiased;}" +
+          ".mc-rel-mask.on #mc-priv-body .mc-priv-anim{animation:mcRelUp .5s cubic-bezier(.2,.9,.25,1) backwards;animation-delay:calc(var(--i,0)*55ms + 150ms);}" +
           "[data-anim='off'] #mc-priv-body .mc-priv-anim{animation:none;opacity:1;transform:none;}";
         body.appendChild(flat);
         if (data.css) { const s = document.createElement("style"); s.textContent = data.css; body.appendChild(s); }

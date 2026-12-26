@@ -101,10 +101,13 @@ html.mc-rel-lock body { overflow: hidden !important; }
 .mc-rel-item {
   display: flex; gap: 10px; align-items: flex-start;
   font-size: 13.5px; line-height: 1.7;
-  opacity: 0; transform: translateY(8px);
+  /* 常态就是可见、无位移：入场动画用 backwards 只在延迟期 holding 起始帧，
+     跑完就回落普通渲染层。用 both 会让文字一直留在透明合成层上，
+     Firefox 亚像素抗锯齿会在字边描出一圈亮线 */
+  opacity: 1; transform: none;
 }
 .mc-rel-mask.on .mc-rel-item {
-  animation: mcRelUp .5s cubic-bezier(.2, .9, .25, 1) both;
+  animation: mcRelUp .5s cubic-bezier(.2, .9, .25, 1) backwards;
   animation-delay: calc(var(--i, 0) * 70ms + 200ms);
 }
 @keyframes mcRelUp {

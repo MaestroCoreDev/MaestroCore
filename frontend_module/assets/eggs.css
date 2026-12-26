@@ -100,7 +100,7 @@ button.mc-fortune:active,
 /* 每次打开都重新播一遍入场：动画放在 .in 上，JS 每次关掉再加回来，
    不能写死在卡片本身上——卡片一直是 display:none，动画早就跑完了，点开就成死的 */
 .mc-fortune-card.in {
-  animation: mcFortuneIn .34s cubic-bezier(.2, 1.3, .35, 1) both;
+  animation: mcFortuneIn .34s cubic-bezier(.2, 1.3, .35, 1) backwards;
 }
 /* 退场：摘掉 .in 的同时挂 .out 跑一条专门的退场动画。
    不能只靠过渡——.in 的 fill 一撤，opacity 会直接跳回 0，过渡接不住 */
@@ -917,7 +917,7 @@ html[data-theme="极客绿"] .island.docked {
   backdrop-filter: blur(20px) saturate(170%);
   -webkit-backdrop-filter: blur(20px) saturate(170%);
 }
-.mc-terms-card.in { animation: mcFortuneIn .3s cubic-bezier(.2, 1.3, .35, 1) both; }
+.mc-terms-card.in { animation: mcFortuneIn .3s cubic-bezier(.2, 1.3, .35, 1) backwards; }
 .mc-terms-card.out { animation: mcFortuneOut .24s ease both; }
 .mc-terms-title {
   font-size: 17px;
