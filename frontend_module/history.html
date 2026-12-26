@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <script src="assets/config.js?v=1215"></script>
 <script>/* 没登录就地拦下：页面还没画出来就跳账号页，不会先闪一下再被弹回 */ (function(){try{if(window.MC_PREVIEW)return;if(location.protocol==="file:")return;if(/account\.html$/i.test(location.pathname))return;if(localStorage.getItem("mc.auth"))return;var n=(location.pathname.split("/").pop()||"index.html")+location.search;try{localStorage.setItem("mc.next",n);}catch(e){}location.replace("account.html");}catch(e){}})();</script>
-<script>(function(){try{var d=document.documentElement,g=localStorage.getItem("mc.glass");if(g==="none"||g==="frosted"||g==="liquid")d.setAttribute("data-glass",g);if(localStorage.getItem("mc.anim")==="off")d.setAttribute("data-anim","off");var th=localStorage.getItem("mc.theme");if(th){if(th==="默认")d.removeAttribute("data-theme");else d.setAttribute("data-theme",th);}}catch(e){}})();</script>
+<script>(function(){try{var d=document.documentElement,g=localStorage.getItem("mc.glass");if(g==="none"||g==="frosted"||g==="liquid")d.setAttribute("data-glass",g);if(localStorage.getItem("mc.anim")==="off")d.setAttribute("data-anim","off");var th=localStorage.getItem("mc.theme");if(th){if(th==="默认")d.removeAttribute("data-theme");else d.setAttribute("data-theme",th);}else if(window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches){d.setAttribute("data-theme","极客绿");}}catch(e){}})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
 <title>MaestroCore · 历史记录</title>
 <link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="assets/base.css?v=1256">
@@ -23,7 +24,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://MaestroCore.cn/assets/img/cover.png">
 <link rel="stylesheet" href="assets/eggs.css?v=1284">
-<link rel="stylesheet" href="assets/mobile.css?v=1289" media="(max-width: 768px)">
+<link rel="stylesheet" href="assets/mobile.css?v=1290" media="(max-width: 768px), (hover: none) and (max-width: 1024px)">
 </head>
 <body data-page="history">
 
@@ -70,7 +71,7 @@
 <script src="assets/island.js?v=1248"></script>
 <script src="assets/notice.js?v=1242"></script>
 <script src="assets/direct_ai.js?v=1266"></script>
-<script src="assets/app.js?v=1286"></script>
+<script src="assets/app.js?v=1291"></script>
 </body>
 </html>
 

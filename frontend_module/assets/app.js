@@ -174,6 +174,16 @@
 
 
   /* ---------------- 主题：跟后端的解锁状态对齐 ---------------- */
+  /* 系统级深色：用户没显式选过主题时，跟操作系统走极客绿。
+     不写 localStorage：那是"显式选择"的位置，自动跟系统的不算选择，
+     系统切回浅色站点就跟着回默认；浏览器看到我们支持深色也不会再强制反色糊玻璃。 */
+  MC.prefersDark = function () {
+    try { return !!(window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches); }
+    catch (_) { return false; }
+  };
+  MC.hasThemeChoice = function () {
+    try { return localStorage.getItem("mc.theme") !== null; } catch (_) { return false; }
+  };
   MC.applyTheme = async function () {
     try {
       // 离线预览没有服务，主题状态走 localStorage
@@ -181,9 +191,11 @@
         const P = window.MC_PREVIEW.theme || {};
         // 地址栏 ?t= 是页面之间传的主题；没有再退回默认，不要老拿着上一次点过的颜色不放
         const qTheme = new URLSearchParams(location.search).get("t");
-        const name = window.MC_THEME || qTheme || P.theme || "默认";
+        let name = window.MC_THEME || qTheme || P.theme || "默认";
+        const autoDark = name === "默认" && MC.prefersDark() && !MC.hasThemeChoice();
+        if (autoDark) name = "极客绿";
         window.MC_THEME = name;
-        localStorage.setItem("mc.theme", name);
+        if (!autoDark && (name !== "默认" || MC.hasThemeChoice())) localStorage.setItem("mc.theme", name);
         if (name === "默认") document.documentElement.removeAttribute("data-theme");
         else document.documentElement.setAttribute("data-theme", name);
         MC.themeName = name;
@@ -194,11 +206,17 @@
         return;
       }
       const t = await MC.get("/api/theme");
-      const name = t.theme || "默认";
+      let name = t.theme || "默认";
+      const autoDark = name === "默认" && MC.prefersDark() && !MC.hasThemeChoice();
+      if (autoDark) name = "极客绿";
       if (name === "默认") document.documentElement.removeAttribute("data-theme");
       else document.documentElement.setAttribute("data-theme", name);
       // 记到本地：跳页时 <head> 里那段内联脚本先按这个上色，不会闪一下默认配色
-      try { localStorage.setItem("mc.theme", name); } catch (_) {}
+      // 自动跟系统的深色不算显式选择，不落盘；匿名浅色也不落盘（默认本来就没属性，
+      // 落了盘反而把"没选过"变成"选过默认"，系统再切深色就不跟了）
+      try {
+        if (!autoDark && (name !== "默认" || MC.hasThemeChoice())) localStorage.setItem("mc.theme", name);
+      } catch (_) {}
       MC.themeName = name;
       MC.themeUnlocked = !!t.unlocked;
       MC.themeList = Array.isArray(t.themes) ? t.themes : null;

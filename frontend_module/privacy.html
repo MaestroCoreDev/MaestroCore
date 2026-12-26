@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <script src="assets/config.js?v=1215"></script>
-<script>(function(){try{var d=document.documentElement,g=localStorage.getItem("mc.glass");if(g==="none"||g==="frosted"||g==="liquid")d.setAttribute("data-glass",g);if(localStorage.getItem("mc.anim")==="off")d.setAttribute("data-anim","off");var th=localStorage.getItem("mc.theme");if(th){if(th==="默认")d.removeAttribute("data-theme");else d.setAttribute("data-theme",th);}}catch(e){}})();</script>
+<script>(function(){try{var d=document.documentElement,g=localStorage.getItem("mc.glass");if(g==="none"||g==="frosted"||g==="liquid")d.setAttribute("data-glass",g);if(localStorage.getItem("mc.anim")==="off")d.setAttribute("data-anim","off");var th=localStorage.getItem("mc.theme");if(th){if(th==="默认")d.removeAttribute("data-theme");else d.setAttribute("data-theme",th);}else if(window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches){d.setAttribute("data-theme","极客绿");}}catch(e){}})();</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
 <title>MaestroCore · 隐私说明</title>
 <link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="assets/base.css?v=1256">
@@ -14,7 +15,7 @@
 <link rel="icon" href="assets/img/favicon.ico">
 <meta name="theme-color" content="#f6f6f8">
 <link rel="stylesheet" href="assets/eggs.css?v=1284">
-<link rel="stylesheet" href="assets/mobile.css?v=1289" media="(max-width: 768px)">
+<link rel="stylesheet" href="assets/mobile.css?v=1290" media="(max-width: 768px), (hover: none) and (max-width: 1024px)">
 <style>
   /* 这一页是纯说明文字，不依赖其他页面的脚本，样式也单独收一小段 */
   .doc { max-width: 820px; margin: 0 auto; padding: 24px 18px 60px; }
@@ -100,6 +101,6 @@
 
 <footer class="foot">MaestroCore · 谱面识别基于开源项目 homr（AGPL-3.0）· 本项目同样以 <a class="src-link" href="https://github.com/MaestroCoreDev/MaestroCore" target="_blank" rel="noopener">AGPL-3.0 开源</a><span class="beian-row"><a class="beian" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">陕ICP备2026037202号-1</a><a class="beian gongan" href="https://beian.mps.gov.cn/#/query/webSearch?code=61019002004613" target="_blank" rel="noreferrer"><img class="beian-ico" src="assets/beian-gongan.png" alt="">陕公网安备61019002004613号</a><a class="beian" href="privacy.html">隐私说明</a></span></footer>
 
-<script src="assets/app.js?v=1286"></script>
+<script src="assets/app.js?v=1291"></script>
 </body>
 </html>

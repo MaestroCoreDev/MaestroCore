@@ -6,7 +6,7 @@
    只做 ≤768px 的事，桌面端一行都不受影响。
    ========================================================================== */
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (hover: none) and (max-width: 1024px) {
 
   /* 刘海屏：导航条自己把状态栏那一截吃进去，正文再按真实高度让位。
      以前只写 50px，iPhone 上第一行会被状态栏压住。 */
@@ -443,7 +443,7 @@
 }
 
 /* 系统开了“减少动态效果”就别再跑页面入场，尊重 iOS 的辅助功能设置 */
-@media (max-width: 768px) and (prefers-reduced-motion: reduce) {
+@media (max-width: 768px) and (prefers-reduced-motion: reduce), (hover: none) and (max-width: 1024px) and (prefers-reduced-motion: reduce) {
   .page, .page h1, .card, .shot, .item, .plan-line, .island {
     animation: none !important;
     transition-duration: .01s !important;
@@ -454,7 +454,7 @@
    桌面上那套是好看的——多层无限动画 + backdrop-filter blur(20~22px)，
    中低端手机扛不住，切页、滚动会一顿一顿。规则：光帘保留但放慢，
    卡片的旋转渐变、扫光、文字流光全停，玻璃模糊关掉换实色。 */
-@media (max-width: 768px) {
+@media (max-width: 768px), (hover: none) and (max-width: 1024px) {
   html[data-theme="极光"] body::before,
   html[data-theme="极光"] body::after,
   html[data-theme="流光"] body::before {
@@ -482,7 +482,7 @@
 
 /* 右下角那个账号胶囊是浮在内容上的，一直全亮会把下面的字压得很脏。
    平时压到六成透明、按下去才全亮，既留着入口又不抢内容。 */
-@media (max-width: 768px) {
+@media (max-width: 768px), (hover: none) and (max-width: 1024px) {
   #mc-user-chip {
     opacity: .62;
     transition: opacity .25s var(--mc-ease, ease), transform .18s var(--mc-ease, ease);
@@ -493,7 +493,7 @@
 
 /* iOS 的经典坑：输入框字号小于 16px，一点进去 Safari 就把整页放大，
    收起键盘还不缩回来，页面像被人怼近了看。手机上一律顶到 16px。 */
-@media (max-width: 768px) {
+@media (max-width: 768px), (hover: none) and (max-width: 1024px) {
   input[type="text"],
   input[type="number"],
   input[type="search"],
@@ -513,7 +513,7 @@
 /* 上传列表在手机上别再一行塞五样东西：第 N 页 + 文件名 + 大小 + 上移 + 移除，
    375 宽度下文件名会被挤成一两个字。这里让文件名单独占第二行，
    把 KB 收进第一行右侧，两个按钮并到文件名行末尾，点击区域都给到 34px 以上。 */
-@media (max-width: 768px) {
+@media (max-width: 768px), (hover: none) and (max-width: 1024px) {
   .file-item {
     flex-wrap: wrap;
     gap: 6px 8px;
@@ -549,7 +549,7 @@
    2) 模糊半径 18px → 12px，肉眼几乎看不出，GPU 少算一大截。
    只动 ≤768px，桌面端一行不影响。
    ========================================================================== */
-@media (max-width: 768px) {
+@media (max-width: 768px), (hover: none) and (max-width: 1024px) {
   .nav,
   .card,
   .shot { animation-name: mc-fadein; animation-duration: .18s; animation-delay: 0s; animation-timing-function: ease; }
