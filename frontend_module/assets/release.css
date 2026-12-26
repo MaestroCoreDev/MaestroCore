@@ -138,13 +138,28 @@ html.mc-rel-lock body { overflow: hidden !important; }
 .rel-arrow:disabled { opacity: .38; cursor: default; }
 .rel-count { font-variant-numeric: tabular-nums; letter-spacing: .04em; }
 
+/* 手机端 iOS 底部面板：贴底、只圆上面两角、顶上一条抓手。
+   注意：这份 css 是 app.js 空闲时追加到 head 末尾的，比 mobile.css 还晚，
+   所以面板规格必须写在这里，写 mobile.css 会被本文件盖回去。 */
 @media (max-width: 520px) {
-  .mc-rel-mask { padding: 14px; padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)); align-items: flex-end; }
-  .mc-rel-card { width: 100%; max-height: 84vh; border-radius: 22px; }
-  .mc-rel-head { padding: 16px 18px 0; }
+  .mc-rel-mask { padding: 0; align-items: flex-end; }
+  .mc-rel-card {
+    width: 100%; max-width: 100%;
+    max-height: 86vh; max-height: 86dvh;
+    border-radius: 22px 22px 0 0;
+    border-bottom: none;
+  }
+  .mc-rel-card::after {
+    content: ""; position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
+    width: 36px; height: 4px; border-radius: 2px;
+    background: color-mix(in srgb, var(--mc-text-muted, #8a8d96) 45%, transparent);
+    pointer-events: none;
+  }
+  .mc-rel-head { padding: 18px 18px 0; }
   .mc-rel-title { font-size: 19px; padding: 0 18px; }
-  .mc-rel-body { padding: 0 18px; }
-  .mc-rel-foot { padding: 12px 18px 14px; }
+  .mc-rel-body { padding: 0 18px; overscroll-behavior: contain; }
+  .mc-rel-x { width: 34px; height: 34px; min-height: 34px; }
+  .mc-rel-foot { padding: 12px 18px calc(14px + env(safe-area-inset-bottom, 0px)); }
   .mc-rel-sum, .mc-rel-item { font-size: 13px; }
   .mc-rel-foot { flex-wrap: wrap; }
   .mc-rel-pager { width: 100%; justify-content: space-between; }

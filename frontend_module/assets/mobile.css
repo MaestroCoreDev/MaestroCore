@@ -189,12 +189,7 @@
   }
   .btn-ghost { height: 46px; }
 
-  /* 页面里有几处输入框内联了 padding，算下来只有 36px 高，手指点上去发飘。
-     内联样式没写 min-height，所以这一条能压住它们 */
-  input[type="text"], input[type="number"], input[type="search"],
-  input[type="tel"], input[type="email"], input[type="password"], select {
-    min-height: 44px;
-  }
+  /* 输入框高度兜底统一放在文件后段那条全选择器规则里，这里不再重复写一遍 */
   /* 勾选框本体只有 16px，改大一点，整行撑到 44 都能点 */
   .switch { align-items: center; }
   .switch label { min-height: 44px; display: flex; align-items: center; gap: 9px; }
@@ -390,9 +385,8 @@
      压小字号挤一挤，五个入口一样放得下 */
   .brand { display: flex; font-size: 12px; letter-spacing: 0; margin-right: 2px; }
   .nav-links { justify-content: flex-end; gap: 3px; margin-left: auto; }
-  .nav-links a { padding: 0 9px; font-size: 12px; }
   /* 五个入口每个只有 38px 宽，拇指横扫容易点错隔壁；抬到 42 还能塞进 393 */
-  .nav-links a { min-width: 42px; }
+  .nav-links a { padding: 0 9px; font-size: 12px; min-width: 42px; }
 }
 
 /* 超窄屏（320～360）只留导航，品牌字让位，保证五个入口都在一行 */
@@ -408,10 +402,11 @@
     -webkit-tap-highlight-color: transparent;
   }
   /* 松手要有回弹曲线，不然按下去是「啪」一下、松手是「弹」一下，手感发飘 */
-  a, button, .shot, .item, .theme-item {
+  a, button, .shot, .item, .theme-item, .plan-line, .sw-row {
     transition: transform .18s cubic-bezier(.24, .72, .26, 1), background-color .18s, border-color .18s, color .18s;
   }
-  a:active, button:active, .shot:active, .item:active, .theme-item:active {
+  a:active, button:active, .shot:active, .item:active, .theme-item:active,
+  .plan-line:active, .sw-row:active {
     transform: scale(.985);
     transition-duration: .06s;
   }
@@ -559,24 +554,29 @@
   }
 }
 
-/* 手机端弹窗走 iOS 底部面板：贴底、只圆上面两角、顶上加一条抓手，
-   高度用 dvh 跟着地址栏/键盘收放；关闭圈放大到拇指好点。
-   放在 release.css 之后加载，同宽度下覆盖它的居中卡片写法。 */
+/* 更新说明 / 隐私说明的底部面板规格写在 release.css 里（它比本文件晚加载，
+   写这里会被盖回去），这里只管运势 / 条款 / 删除确认这三套。 */
 @media (max-width: 520px) {
-  .mc-rel-mask { padding: 0; align-items: flex-end; }
-  .mc-rel-card {
+  /* 运势 / 附加条款 / 删除确认：跟更新说明、隐私说明走同一套底部面板，
+     手机上四个弹窗手感统一，不再有的居中有的贴底。 */
+  .mc-fortune-mask, .mc-terms-mask, .mc-del-mask { padding: 0; align-items: flex-end; }
+  .mc-fortune-card, .mc-terms-card, .mc-del-card {
+    position: relative;
     width: 100%; max-width: 100%;
     max-height: 86vh; max-height: 86dvh;
+    overflow-y: auto;
     border-radius: 22px 22px 0 0;
     border-bottom: none;
+    padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
   }
-  .mc-rel-card::after {
+  .mc-fortune-card::after, .mc-terms-card::after, .mc-del-card::after {
     content: ""; position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
     width: 36px; height: 4px; border-radius: 2px;
     background: color-mix(in srgb, var(--mc-text-muted, #8a8d96) 45%, transparent);
     pointer-events: none;
   }
-  .mc-rel-head { padding: 18px 18px 0; }
-  .mc-rel-x { width: 34px; height: 34px; min-height: 34px; }
-  .mc-rel-foot { padding: 12px 18px calc(14px + env(safe-area-inset-bottom, 0px)); }
+  /* 弹窗里滑到顶/底不再把背后页面一起带着滚（iOS 滚动串页） */
+  .mc-fortune-card, .mc-terms-card, .mc-del-card {
+    overscroll-behavior: contain;
+  }
 }

@@ -96,6 +96,9 @@ button.mc-fortune:active,
   backdrop-filter: blur(22px) saturate(180%);
   -webkit-backdrop-filter: blur(22px) saturate(180%);
   box-shadow: 0 22px 56px rgba(70, 90, 150, .22), inset 0 1px 0 rgba(255, 255, 255, .95);
+  /* 常态藏起来；打开时由 .on 拉回可见，退场由 .out 接管 */
+  opacity: 0;
+  transform: translateY(14px) scale(.94);
 }
 /* 每次打开都重新播一遍入场：动画放在 .in 上，JS 每次关掉再加回来，
    不能写死在卡片本身上——卡片一直是 display:none，动画早就跑完了，点开就成死的 */
@@ -104,10 +107,6 @@ button.mc-fortune:active,
 }
 /* 退场：摘掉 .in 的同时挂 .out 跑一条专门的退场动画。
    不能只靠过渡——.in 的 fill 一撤，opacity 会直接跳回 0，过渡接不住 */
-.mc-fortune-card {
-  opacity: 0;
-  transform: translateY(14px) scale(.94);
-}
 .mc-fortune-card.out { animation: mcFortuneOut .24s ease both; }
 @keyframes mcFortuneOut {
   from { opacity: 1; transform: none; }

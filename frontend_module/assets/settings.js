@@ -476,7 +476,7 @@
       if (document.querySelector(".mc-rel-mask")) return;
       if (!document.querySelector('link[href*="release.css"]')) {
         const l = document.createElement("link");
-        l.rel = "stylesheet"; l.href = "assets/release.css?v=1281";
+        l.rel = "stylesheet"; l.href = "assets/release.css?v=1285";
         document.head.appendChild(l);
       }
       const mask = document.createElement("div");
