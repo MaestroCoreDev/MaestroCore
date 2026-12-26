@@ -452,9 +452,75 @@
       };
     }
 
-    // 隐私说明入口：主导航不放它，设置页给一条直达（页脚那个太深，正常人翻不到）
+    // 隐私说明入口：点开就地弹窗，跟更新说明一个手感、能往下翻，不再跳单独网址
     const priv = document.getElementById("btn-privacy");
-    if (priv) priv.onclick = () => { location.href = "privacy.html"; };
+    if (priv) priv.onclick = openPrivacy;
+
+    // 隐私说明弹窗：复用更新说明那套玻璃弹窗样式（mc-rel-*），内容现拉 privacy.html，
+    // 单一来源、不另存一份；只有右上角 × 和 Esc 能关，点空白不关，跟更新说明一致。
+    function openPrivacy() {
+      if (document.querySelector(".mc-rel-mask")) return;
+      if (!document.querySelector('link[href*="release.css"]')) {
+        const l = document.createElement("link");
+        l.rel = "stylesheet"; l.href = "assets/release.css?v=1243";
+        document.head.appendChild(l);
+      }
+      const mask = document.createElement("div");
+      mask.className = "mc-rel-mask";
+      mask.setAttribute("role", "dialog");
+      mask.setAttribute("aria-modal", "true");
+      mask.setAttribute("aria-label", "隐私说明");
+      const card = document.createElement("div");
+      card.className = "mc-rel-card";
+      card.innerHTML =
+        '<div class="mc-rel-head"><span class="mc-rel-kicker">隐私说明</span>' +
+        '<button class="mc-rel-x" type="button" data-close aria-label="关闭隐私说明" title="关闭">' +
+        '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>' +
+        '</button></div>' +
+        '<div class="mc-rel-body" id="mc-priv-body" style="padding-top:6px;padding-bottom:20px">' +
+        '<p style="font-size:13px;color:var(--mc-text-muted)">加载中…</p></div>';
+      mask.appendChild(card);
+      document.body.appendChild(mask);
+      const scrollY = window.scrollY || window.pageYOffset || 0;
+      document.documentElement.classList.add("mc-rel-lock");
+      requestAnimationFrame(() => requestAnimationFrame(() => mask.classList.add("on")));
+
+      const body = card.querySelector("#mc-priv-body");
+      fetch("privacy.html", { cache: "no-cache" }).then((r) => r.text()).then((html) => {
+        const doc = new DOMParser().parseFromString(html, "text/html");
+        const main = doc.querySelector("main.doc");
+        if (!main) { body.innerHTML = '<p style="font-size:13px;color:var(--mc-danger)">加载失败，请稍后再试。</p>'; return; }
+        const h1 = main.querySelector("h1"); if (h1) h1.remove();
+        const srcStyle = doc.querySelector("style");
+        body.innerHTML = "";
+        const flat = document.createElement("style");
+        flat.textContent =
+          "#mc-priv-body .doc{max-width:none;margin:0;padding:2px 0 8px;}" +
+          "#mc-priv-body .doc .card{background:transparent;border:0;box-shadow:none;padding:0;border-radius:0;}" +
+          "#mc-priv-body .doc .sub{margin-bottom:14px;}" +
+          "#mc-priv-body .doc h2{margin:18px 0 8px;}";
+        body.appendChild(flat);
+        if (srcStyle) { const s = document.createElement("style"); s.textContent = srcStyle.textContent; body.appendChild(s); }
+        body.appendChild(main.cloneNode(true));
+      }).catch(() => { body.innerHTML = '<p style="font-size:13px;color:var(--mc-danger)">加载失败，请稍后再试。</p>'; });
+
+      let closed = false;
+      const close = () => {
+        if (closed) return; closed = true;
+        mask.classList.remove("on");
+        document.documentElement.classList.remove("mc-rel-lock");
+        window.scrollTo(0, scrollY);
+        const done = () => mask.remove();
+        if (document.documentElement.getAttribute("data-anim") === "off") done();
+        else setTimeout(done, 240);
+      };
+      card.addEventListener("click", (e) => { if (e.target.closest("[data-close]")) close(); });
+      mask.addEventListener("click", (e) => e.stopPropagation());
+      document.addEventListener("keydown", function keys(e) {
+        if (!document.contains(mask)) { document.removeEventListener("keydown", keys); return; }
+        if (e.key === "Escape") { close(); document.removeEventListener("keydown", keys); }
+      });
+    }
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);
