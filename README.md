@@ -102,7 +102,7 @@ py api_server\server.py --port 9000 --no-browser
 
 零依赖，只用 Python 标准库（没装 Flask 也不影响）。浏览器打开 `http://127.0.0.1:8765/` 就能用。
 
-五个页面各是一个独立网址（点导航就换 URL，跟火山引擎控制台一个思路）：
+七个页面各是一个独立网址（点导航就换 URL，跟火山引擎控制台一个思路）：
 
 | 页面 | 地址 | 干什么 |
 | --- | --- | --- |
@@ -110,7 +110,9 @@ py api_server\server.py --port 9000 --no-browser
 | 历史 | `/history.html` | 以前跑过的记录清单 |
 | 记录详情 | `/record.html?no=01` | 某一次的完整结果 |
 | 节拍器 | `/metronome.html` | 网页版节拍器，可跟随谱面按小节自动变速 |
-| 设置 | `/settings.html` | 音色、重音、音量、玻璃/动画、主题与兑换码 |
+| 设置 | `/settings.html` | 音色、重音、音量、玻璃/动画、主题与兑换码、隐私说明入口 |
+| 账号 | `/account.html` | 登录注册、本机账号管理、改密码、注销、退出全部设备 |
+| 隐私 | `/privacy.html` | 账号与谱面数据怎么存、留多久、你的权利 |
 
 顶部那颗「灵动岛」全站共用：中间 BPM（点数字可直接输入）、左边拍号、右边齿轮进设置页；`−` `+` 单击 ±1，按住 0.3 秒开始连发、越按越快（85ms → 38ms 一格）。外观有毛玻璃 / 液态玻璃 / 不用玻璃三档。
 
@@ -121,11 +123,12 @@ py api_server\server.py --port 9000 --no-browser
 ```
 ai_module/       摘要解析、速度 OCR、模型通道、讲解、归档、副产物、秒表
 api_server/      本地网页服务（标准库 HTTP，一个文件）
-frontend_module/ 网页界面（5 个页面 + 灵动岛 + 网页节拍器）
+frontend_module/ 网页界面（7 个页面 + 灵动岛 + 网页节拍器）
 main_app/        一条龙流水线
 metronome_module/节拍器（独立引擎 + Tk 界面）
 rectify_module/  纸张透视矫正
 homr_module/     谱面识别引擎（外部项目，不随本仓库分发）
+tests/           回归测试（账号/会话/兑换码/节拍器分段，30 条）
 history/         历史记录（运行时生成，已 gitignore）
 temp_debug/      副产物（运行时生成，已 gitignore）
 scores/          待识别谱面输入目录（已 gitignore）
@@ -136,7 +139,7 @@ scores/          待识别谱面输入目录（已 gitignore）
 - homr 对小节线的切分偶尔与印刷小节号差 1（第一行多切一节）；
 - homr 只输出单声部，**拍乐队总谱会把声部粘成一条线**，只适合单行分谱；
 - SOLO/TUTTI 的印刷标记尚未 OCR，独奏段目前按旋律位置推测；
-- 网页端目前只在本机 `127.0.0.1` 跑，账号是本地用户名 + 密码（存 `var/users.json`，密码走 PBKDF2 哈希、不存明文），没有多机部署和并发保护（服务器/域名/备案都在后面）；
+- 网页端既能本机跑也能部署上线：线上 maestrocore.cn 已完成 ICP 与公安联网备案，nginx 反代 + systemd 守护，识别走并发排队；登录态只存哈希、30 天绝对 / 7 天闲置过期，改密码 / 删号即清。本机跑时账号存 `var/users.json`（PBKDF2 哈希、不存明文）；
 - 网页节拍器和桌面版是两套独立引擎（桌面走 Tk，网页走 Web Audio），同一个 `metronome_plan` 数据。
 
 ## 主题与兑换码
@@ -171,14 +174,14 @@ py theme_module\redeem.py --gen 5
 ## 安全说明
 
 - 本仓库的历史做过一次彻底清理：旧版本里曾经出现过明文管理员密码与服务器 IP 的提交，已用 `git filter-repo` 全部重写，现在**全历史 0 命中**（旧凭据在清理的同时已全部失效并更换）。
-- 部署相关的秘密一律**不进仓库**，走环境变量或本地文件：管理员初始密码读 `MC_ADMIN_PASS`，模型 Key 读 `ARK_API_KEY` / `DEEPSEEK_API_KEY`，部署主机写在 `deploy/host.txt`（已 gitignore）。
+- 部署相关的秘密一律**不进仓库**，走环境变量或本地文件：管理员初始密码读 `MC_ADMIN_PASS`，模型 Key 读 `ARK_API_KEY` / `DEEPSEEK_API_KEY`，Bug 猎人码读 `MC_BUG_HUNTER_CODE`（不设就是关着的，源码与注释里不留真值），部署主机写在 `deploy/host.txt`（已 gitignore）。
 - 仓库里带着一个 `pre-commit` 钩子示例用的检查逻辑，本地装了钩子后，提交前会拦明文口令、`sk-`/`ark-` 开头的 Key、公网 IP、私钥头。
 - 如果发现泄露，最快的处置顺序是：停服务 → 堵端口/改防火墙 → 换掉所有相关凭据 → 仓库转私有 → 清历史 → 再转公开。
 
 ## 版权与许可
 
 - 本项目代码与 homr 一致，采用 **AGPL-3.0**（见 `LICENSE`）。
-- **源码地址**：<https://github.com/MaestroCoreDev/MaestroCore> 。线上站点 <https://maestrocore.cn> 首页页脚也挂了源码入口。按 AGPL-3.0 第 13 条，通过网络使用本站的人，都可以从这里拿到与本服务一致的完整源码。
+- **源码地址**：<https://github.com/MaestroCoreDev/MaestroCore> ，码云镜像 <https://gitee.com/maestrocore/maestrocore>（国内访问更快，内容同步）。线上站点 <https://maestrocore.cn> 首页页脚也挂了源码入口。按 AGPL-3.0 第 13 条，通过网络使用本站的人，都可以从这里拿到与本服务一致的完整源码。
 - 谱面识别基于开源项目 [homr](https://github.com/liebharc/homr)，本项目未修改其内核，仅作为独立进程调用。
 - **不要**把有版权的谱面（乐团改编谱、教材扫描件）提交到本仓库或公开传播；演示请用 homr 自带的示例谱或公有领域谱。
 - 模型调用的费用由本项目作者自己承担，不向使用者收取，也不转售任何模型额度。

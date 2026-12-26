@@ -451,6 +451,10 @@
         }
       };
     }
+
+    // 隐私说明入口：主导航不放它，设置页给一条直达（页脚那个太深，正常人翻不到）
+    const priv = document.getElementById("btn-privacy");
+    if (priv) priv.onclick = () => { location.href = "privacy.html"; };
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);

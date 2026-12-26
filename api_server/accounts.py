@@ -43,8 +43,8 @@ ADMIN_PASS = _ADMIN_PASS_ENV or secrets.token_urlsafe(12)
 ADMIN_PASS_FORCE = (os.environ.get("MC_ADMIN_PASS_FORCE") or "").strip().lower() in ("1", "true", "yes", "on")
 
 # Bug 猎人专属码：只此一个，一次性（绑定第一个使用者）。
-# 不给默认值：没配就是关着的。以前写死 "BUG-HUNTER-2026"，公开仓库里人人可见，
-# 谁先看到谁就能抢用。
+# 不给默认值：没配就是关着的。码只从环境变量 MC_BUG_HUNTER_CODE 读，
+# 源码和注释里都不留真值——以前写死在代码里，公开仓库谁先看到谁就能抢用。
 BUG_HUNTER_CODE = (os.environ.get("MC_BUG_HUNTER_CODE") or "").strip().upper()
 BUG_FILE = VAR_DIR / "bug_hunter.json"
 ITER = 120000
