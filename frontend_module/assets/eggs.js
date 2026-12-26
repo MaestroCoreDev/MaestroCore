@@ -159,17 +159,24 @@
           "</div></div>";
         document.body.appendChild(termsMask);
         termsMask.addEventListener("click", (e) => {
-          if (e.target === termsMask) termsMask.classList.remove("on");
+          if (e.target === termsMask) closeTerms();
         });
+      }
+      function closeTerms() {
+        const tc = termsMask.querySelector(".mc-terms-card");
+        tc.classList.remove("in");
+        tc.classList.add("out");
+        termsMask.classList.remove("on");
       }
       termsMask.querySelector(".ok").onclick = () => {
         try { localStorage.setItem("mc.fortune0", dayKey()); } catch (e) { /* 存不了就每次弹，无所谓 */ }
-        termsMask.classList.remove("on");
+        closeTerms();
         onAgree();
       };
-      termsMask.querySelector(".no").onclick = () => termsMask.classList.remove("on");
+      termsMask.querySelector(".no").onclick = () => closeTerms();
       termsMask.classList.add("on");
       const tc = termsMask.querySelector(".mc-terms-card");
+      tc.classList.remove("out");
       tc.classList.remove("in");
       void tc.offsetWidth;
       tc.classList.add("in");

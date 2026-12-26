@@ -888,15 +888,25 @@ html[data-theme="极客绿"] .island.docked {
   position: fixed;
   inset: 0;
   z-index: 950;
-  display: none;
+  display: flex;
   align-items: center;
   justify-content: center;
   padding: 18px;
   background: rgba(24, 28, 40, .34);
   backdrop-filter: blur(3px);
   -webkit-backdrop-filter: blur(3px);
+  /* 关场渐出：同运势卡，不用 display 硬切 */
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .24s ease, visibility 0s linear .3s;
 }
-.mc-terms-mask.on { display: flex; }
+.mc-terms-mask.on {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity .24s ease;
+}
 .mc-terms-card {
   width: min(420px, 88vw);
   padding: 22px 22px 18px;
@@ -908,6 +918,7 @@ html[data-theme="极客绿"] .island.docked {
   -webkit-backdrop-filter: blur(20px) saturate(170%);
 }
 .mc-terms-card.in { animation: mcFortuneIn .3s cubic-bezier(.2, 1.3, .35, 1) both; }
+.mc-terms-card.out { animation: mcFortuneOut .24s ease both; }
 .mc-terms-title {
   font-size: 17px;
   font-weight: 800;
