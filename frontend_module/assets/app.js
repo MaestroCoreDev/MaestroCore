@@ -1411,7 +1411,7 @@
     // eggs.css 每个页面在 <head> 里已经挂了一份（?v=1222），这里别再用另一个
     // 版本号挂第二份——同一份 9KB 会被下两遍、解析两遍，纯浪费。
     const CSS = ["assets/release.css?v=1243", "assets/bugreport.css?v=1231"];
-    const JS = ["assets/eggs.js?v=1228", "assets/release.js?v=1273", "assets/bugreport.js?v=1231"];
+    const JS = ["assets/eggs.js?v=1228", "assets/release.js?v=1274", "assets/bugreport.js?v=1231"];
     MC._deferred = new Promise((resolve) => {
       const head = document.head;
       CSS.forEach((href) => {

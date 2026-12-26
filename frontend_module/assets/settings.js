@@ -486,7 +486,6 @@
       mask.setAttribute("aria-label", "隐私说明");
       const card = document.createElement("div");
       card.className = "mc-rel-card";
-      card.style.background = "var(--mc-surface, #ffffff)";  // 实色，免得底下页脚透出来跟正文重叠
       card.innerHTML =
         '<div class="mc-rel-head"><span class="mc-rel-kicker">隐私说明</span>' +
         '<button class="mc-rel-x" type="button" data-close aria-label="关闭隐私说明" title="关闭" style="margin-left:auto">' +
@@ -496,11 +495,11 @@
       mask.appendChild(card);
       document.body.appendChild(mask);
 
-      // 冻住背景：body 固定并按当前滚动量上移，视觉停在原地，不会跳顶
-      const scrollY = window.scrollY || window.pageYOffset || 0;
-      const bs = document.body.style;
-      bs.position = "fixed"; bs.top = "-" + scrollY + "px"; bs.left = "0"; bs.right = "0"; bs.width = "100%";
+      // 锁背景：只关 overflow 并把 body.scrollTop 按回原位（真实滚动条在 body 上），
+      // 背景冻在原地不跳顶，玻璃照旧能糊到背后的字
+      const scrollY = document.body.scrollTop || document.documentElement.scrollTop || window.scrollY || 0;
       document.documentElement.classList.add("mc-rel-lock");
+      document.body.scrollTop = scrollY;
       requestAnimationFrame(() => requestAnimationFrame(() => mask.classList.add("on")));
 
       const body = card.querySelector("#mc-priv-body");
@@ -541,8 +540,8 @@
         if (closed) return; closed = true;
         mask.classList.remove("on");
         document.documentElement.classList.remove("mc-rel-lock");
-        bs.position = ""; bs.top = ""; bs.left = ""; bs.right = ""; bs.width = "";
-        window.scrollTo(0, scrollY);
+        document.body.scrollTop = scrollY;
+        document.documentElement.scrollTop = scrollY;
         const done = () => mask.remove();
         if (document.documentElement.getAttribute("data-anim") === "off") done();
         else setTimeout(done, 240);

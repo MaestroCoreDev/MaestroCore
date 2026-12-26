@@ -226,10 +226,11 @@
 
     document.body.appendChild(mask);
     // 弹窗期间锁住底下的页面：body 固定并按当前滚动量上移，背景冻在原地不跳顶
-    const scrollY = window.scrollY || window.pageYOffset || 0;
-    const bs = document.body.style;
-    bs.position = "fixed"; bs.top = "-" + scrollY + "px"; bs.left = "0"; bs.right = "0"; bs.width = "100%";
+    // 真实滚动条在 body 上（window.scrollY 恒为 0）。锁背景只关 overflow，再把
+    // body.scrollTop 原样按回去：背景停在原地不跳顶，也不破坏玻璃对背景文字的模糊采样
+    const scrollY = document.body.scrollTop || document.documentElement.scrollTop || window.scrollY || 0;
     document.documentElement.classList.add("mc-rel-lock");
+    document.body.scrollTop = scrollY;
     // 下一帧再上 on，才能跑出场动画
     requestAnimationFrame(() => requestAnimationFrame(() => mask.classList.add("on")));
 
@@ -240,8 +241,8 @@
       if (!keepUnseen) markSeen(startRel.version);   // 记的是这次弹出来的那一版
       mask.classList.remove("on");
       document.documentElement.classList.remove("mc-rel-lock");
-      bs.position = ""; bs.top = ""; bs.left = ""; bs.right = ""; bs.width = "";
-      window.scrollTo(0, scrollY);
+      document.body.scrollTop = scrollY;
+      document.documentElement.scrollTop = scrollY;
       const done = () => mask.remove();
       if (document.documentElement.getAttribute("data-anim") === "off") done();
       else setTimeout(done, 240);
