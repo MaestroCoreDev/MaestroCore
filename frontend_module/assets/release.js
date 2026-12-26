@@ -245,7 +245,7 @@
       document.documentElement.scrollTop = scrollY;
       const done = () => mask.remove();
       if (document.documentElement.getAttribute("data-anim") === "off") done();
-      else setTimeout(done, 240);
+      else setTimeout(done, 320);
     };
 
     // 卡片内容是重画的，所以事件挂在卡片上用委托，翻页也不会失效

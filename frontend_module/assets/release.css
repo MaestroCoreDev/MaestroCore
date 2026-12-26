@@ -53,6 +53,13 @@ html.mc-rel-lock body { overflow: hidden !important; }
 
 .mc-rel-mask.on .mc-rel-card { transform: none; opacity: 1; }
 
+/* 关场：摘掉 on 之后走这条更快的退场过渡，淡出+轻微下沉，
+   不是"啪"一下消失；JS 等退场跑完再摘 DOM */
+.mc-rel-mask:not(.on) { transition: opacity .24s ease; }
+.mc-rel-mask:not(.on) .mc-rel-card {
+  transition: transform .3s cubic-bezier(.4, 0, .6, 1), opacity .24s ease;
+}
+
 /* 顶上这条彩虹发丝去掉了，卡片就是干净的圆角 */
 .mc-rel-card::before { content: none; }
 

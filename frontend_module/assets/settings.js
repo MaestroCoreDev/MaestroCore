@@ -476,7 +476,7 @@
       if (document.querySelector(".mc-rel-mask")) return;
       if (!document.querySelector('link[href*="release.css"]')) {
         const l = document.createElement("link");
-        l.rel = "stylesheet"; l.href = "assets/release.css?v=1275";
+        l.rel = "stylesheet"; l.href = "assets/release.css?v=1277";
         document.head.appendChild(l);
       }
       const mask = document.createElement("div");
@@ -544,7 +544,7 @@
         document.documentElement.scrollTop = scrollY;
         const done = () => mask.remove();
         if (document.documentElement.getAttribute("data-anim") === "off") done();
-        else setTimeout(done, 240);
+        else setTimeout(done, 320);
       };
       card.addEventListener("click", (e) => { if (e.target.closest("[data-close]")) close(); });
       mask.addEventListener("click", (e) => { if (e.target === mask) close(); });
