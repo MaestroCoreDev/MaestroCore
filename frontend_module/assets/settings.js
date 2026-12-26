@@ -508,7 +508,10 @@
         const flat = document.createElement("style");
         flat.textContent =
           "#mc-priv-body .doc{max-width:none;margin:0;padding:2px 0 8px;}" +
-          "#mc-priv-body .doc .card{background:transparent;border:0;box-shadow:none;padding:0;border-radius:0;}" +
+          "#mc-priv-body .doc .card{background:transparent;border:0;box-shadow:none;padding:0;border-radius:0;backdrop-filter:none !important;-webkit-backdrop-filter:none !important;}" +
+          "#mc-priv-body .doc .card::before{content:none !important;}" +
+          "#mc-priv-body .doc p,#mc-priv-body .doc li{opacity:1 !important;}" +
+          "#mc-priv-body .doc .sub{opacity:1 !important;color:var(--mc-text-muted);}" +
           "#mc-priv-body .doc .sub{margin-bottom:14px;}" +
           "#mc-priv-body .doc h2{margin:18px 0 8px;}" +
           "#mc-priv-body .mc-priv-anim{opacity:1;transform:none;-webkit-font-smoothing:antialiased;}" +
