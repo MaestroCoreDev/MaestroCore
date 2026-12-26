@@ -552,6 +552,15 @@
     -webkit-backdrop-filter: blur(12px) saturate(135%) !important;
     backdrop-filter: blur(12px) saturate(135%) !important;
   }
+  /* 四个弹窗卡片的玻璃跟卡片同档：22px 模糊在手机上每帧重算太贵，
+     压到 12px 肉眼几乎无差；极光/流光/低配那几档维持原有降级，不往上抬 */
+  html:not(.mc-lowperf):not([data-theme="极光"]):not([data-theme="流光"]) .mc-rel-card,
+  html:not(.mc-lowperf):not([data-theme="极光"]):not([data-theme="流光"]) .mc-fortune-card,
+  html:not(.mc-lowperf):not([data-theme="极光"]):not([data-theme="流光"]) .mc-terms-card,
+  html:not(.mc-lowperf):not([data-theme="极光"]):not([data-theme="流光"]) .mc-del-card {
+    -webkit-backdrop-filter: blur(12px) saturate(135%) !important;
+    backdrop-filter: blur(12px) saturate(135%) !important;
+  }
 }
 
 /* 更新说明 / 隐私说明的底部面板规格写在 release.css 里（它比本文件晚加载，
@@ -579,4 +588,12 @@
   .mc-fortune-card, .mc-terms-card, .mc-del-card {
     overscroll-behavior: contain;
   }
+  /* 删除确认：iOS 动作面板那套——两个按钮竖排全宽，确认在上、取消在下，
+     拇指不用横跨半屏去够；桌面端保持左右并排不变 */
+  .mc-del-actions { flex-direction: column-reverse; gap: 8px; }
+  /* flex:1 1 0 是桌面横排用的；竖排后 basis 0 会把高度吃成 min-height，
+     这里改回 auto，48 的触控高度才落得下去 */
+  .mc-del-actions button { flex: 0 0 auto; width: 100%; height: 48px; border-radius: 14px; }
+  /* 运势「收起来」同理给全宽，贴底面板里一个小圆钮反而难点 */
+  .mc-fortune-close { width: 100%; height: 46px; border-radius: 14px; margin-top: 16px; }
 }
