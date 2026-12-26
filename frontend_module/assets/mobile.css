@@ -30,6 +30,10 @@
     overscroll-behavior-y: contain;
   }
 
+  /* 圆形关闭叉：全局 button 的 min-height:44 会把 24/34 的圆压成椭圆，
+     这里把 min-height 收回自身尺寸，圆才是圆 */
+  .mc-rel-x { min-height: 0; }
+
   /* ---------------- 顶栏 ----------------
      桌面是 57px 高的悬浮条，手机压到 50px，图标和字保持可点面积 */
   .nav {
@@ -573,6 +577,6 @@
     pointer-events: none;
   }
   .mc-rel-head { padding: 18px 18px 0; }
-  .mc-rel-x { width: 34px; height: 34px; }
+  .mc-rel-x { width: 34px; height: 34px; min-height: 34px; }
   .mc-rel-foot { padding: 12px 18px calc(14px + env(safe-area-inset-bottom, 0px)); }
 }

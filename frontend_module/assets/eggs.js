@@ -124,7 +124,11 @@
     const numEl = mask.querySelector("#mc-fortune-num");
     const txtEl = mask.querySelector("#mc-fortune-text");
 
-    function close() { mask.classList.remove("on"); }
+    function close() {
+      card.classList.remove("in");
+      card.classList.add("out");
+      mask.classList.remove("on");
+    }
     mask.addEventListener("click", (e) => { if (e.target === mask) close(); });
     mask.querySelector(".mc-fortune-close").onclick = close;
 
@@ -182,6 +186,7 @@
       card.style.borderColor = "";     // 上一次抽到 100 的金边别留到下一次
       mask.classList.add("on");
       // 卡片入场：每次打开都重新播，不能靠元素自带的动画（它一直在 display:none）
+      card.classList.remove("out");
       card.classList.remove("in");
       void card.offsetWidth;
       card.classList.add("in");
@@ -205,9 +210,9 @@
       }
       try {
         const r = await MC.get("/api/fortune");
-        // 界面上的数只允许 0~100，别的一律夹回边界
+        // 界面上的数只允许 0~100；服务端没给数就报错，别兜底成 0 让人以为抽到极黑
         let n = Math.round(Number(r.n));
-        if (!isFinite(n)) n = 0;
+        if (!isFinite(n)) { toast("运势数据不对，稍后再试"); return; }
         n = Math.max(0, Math.min(100, n));
         // 5 分及以下（含 5）才签这份条款；同一天同意过一次就不再弹
         if (n <= 5 && !termsAgreed()) { buildTerms(() => { showResult(n, r); }); return; }
