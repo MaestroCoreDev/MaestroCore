@@ -574,7 +574,7 @@ html[data-theme="极客绿"] .mc-fortune-mask {
   background: rgba(2, 8, 4, .62);
 }
 html[data-theme="极客绿"] .mc-fortune-card {
-  background: linear-gradient(160deg, rgba(10, 26, 17, .97), rgba(5, 14, 9, .95)) !important;
+  background: linear-gradient(160deg, rgba(4, 8, 6, .94), rgba(2, 4, 3, .92)) !important;
   border-color: rgba(0, 255, 102, .35) !important;
   box-shadow: 0 22px 56px rgba(0, 0, 0, .60), 0 0 26px rgba(0, 255, 102, .12),
               inset 0 1px 0 rgba(0, 255, 102, .14) !important;
@@ -591,7 +591,7 @@ html[data-theme="极客绿"] .mc-fortune-close {
 html[data-theme="极客绿"] .mc-fortune-close:hover { background: rgba(0, 255, 102, .18); }
 html[data-theme="极客绿"] .mc-rel-mask { background: rgba(2, 8, 4, .66); }
 html[data-theme="极客绿"] .mc-rel-card {
-  background: rgba(8, 20, 13, .96) !important;
+  background: linear-gradient(160deg, rgba(4, 8, 6, .94), rgba(2, 4, 3, .92)) !important;
   border-color: rgba(0, 255, 102, .28) !important;
   box-shadow: 0 24px 60px rgba(0, 0, 0, .65), 0 0 24px rgba(0, 255, 102, .10),
               inset 0 1px 0 rgba(0, 255, 102, .14) !important;
@@ -601,7 +601,7 @@ html[data-theme="极客绿"] .mc-rel-x:hover { border-color: rgba(0, 255, 102, .
 /* 删除确认框在暗色主题下同理，别弹出一块白玻璃 */
 html[data-theme="极客绿"] .mc-del-mask { background: rgba(2, 8, 4, .70) !important; }
 html[data-theme="极客绿"] .mc-del-card {
-  background: rgba(8, 20, 13, .96) !important;
+  background: linear-gradient(160deg, rgba(4, 8, 6, .94), rgba(2, 4, 3, .92)) !important;
   border-color: rgba(0, 255, 102, .28) !important;
   box-shadow: 0 20px 50px rgba(0, 0, 0, .60), 0 0 22px rgba(0, 255, 102, .10),
               inset 0 1px 0 rgba(0, 255, 102, .14) !important;
@@ -932,7 +932,7 @@ html[data-theme="极客绿"] .island.docked {
 /* 暗色主题（极客绿）下的条款框 */
 html[data-theme="极客绿"] .mc-terms-mask { background: rgba(2, 8, 4, .66); }
 html[data-theme="极客绿"] .mc-terms-card {
-  background: linear-gradient(160deg, rgba(10, 26, 17, .97), rgba(5, 14, 9, .95)) !important;
+  background: linear-gradient(160deg, rgba(4, 8, 6, .94), rgba(2, 4, 3, .92)) !important;
   border-color: rgba(0, 255, 102, .35) !important;
   box-shadow: 0 22px 56px rgba(0, 0, 0, .60), 0 0 26px rgba(0, 255, 102, .12),
               inset 0 1px 0 rgba(0, 255, 102, .14) !important;
