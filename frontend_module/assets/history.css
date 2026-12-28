@@ -117,7 +117,7 @@
 .hist-tabs {
   display: flex;
   gap: 8px;
-  margin: 14px 0 4px;
+  margin: 18px 0 14px;
 }
 .hist-tab {
   appearance: none;
