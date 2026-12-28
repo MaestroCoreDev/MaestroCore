@@ -612,3 +612,11 @@
   /* 运势「收起来」同理给全宽，贴底面板里一个小圆钮反而难点 */
   .mc-fortune-close { width: 100%; height: 46px; border-radius: 14px; margin-top: 16px; }
 }
+
+/* 导航多了「移调」变六个入口：393 那档的 42px 一挤就贴在一起，
+   这里把每个入口收到 36px、间距 2px，393 一行仍然放得下，不换行不挤压 */
+@media (max-width: 430px) {
+  .nav { padding: 8px 12px; gap: 8px; }
+  .nav-links { gap: 2px; }
+  .nav-links a { padding: 0 7px; min-width: 36px; font-size: 12px; }
+}

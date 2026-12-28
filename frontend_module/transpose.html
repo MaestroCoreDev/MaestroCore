@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-glass="liquid" data-anim="on">
+<head>
+<meta charset="utf-8">
+<script src="assets/config.js?v=1215"></script>
+<script>/* 没登录就地拦下：页面还没画出来就跳账号页，不会先闪一下再被弹回 */ (function(){try{if(window.MC_PREVIEW)return;if(location.protocol==="file:")return;if(/account\.html$/i.test(location.pathname))return;if(localStorage.getItem("mc.auth"))return;var n=(location.pathname.split("/").pop()||"index.html")+location.search;try{localStorage.setItem("mc.next",n);}catch(e){}location.replace("account.html");}catch(e){}})();</script>
+<script>(function(){try{var d=document.documentElement,g=localStorage.getItem("mc.glass");if(g==="none"||g==="frosted"||g==="liquid")d.setAttribute("data-glass",g);if(localStorage.getItem("mc.anim")==="off")d.setAttribute("data-anim","off");var th=localStorage.getItem("mc.theme");if(th){if(th==="默认")d.removeAttribute("data-theme");else d.setAttribute("data-theme",th);}else if(window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches){d.setAttribute("data-theme","极客绿");}}catch(e){}})();</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>MaestroCore · 移调</title>
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="assets/base.css?v=1256">
+<link rel="stylesheet" href="assets/island.css?v=1245">
+<link rel="stylesheet" href="assets/aura.css?v=1242">
+  <link rel="stylesheet" href="assets/aurora.css?v=1203">
+<link rel="stylesheet" href="assets/transpose.css?v=3">
+<link rel="icon" href="assets/img/favicon.ico">
+<link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
+<meta name="theme-color" content="#f6f6f8">
+<link rel="stylesheet" href="assets/eggs.css?v=1284">
+<link rel="stylesheet" href="assets/mobile.css?v=1291" media="(max-width: 768px), (hover: none) and (max-width: 1024px)">
+</head>
+<body data-page="transpose">
+
+<nav class="nav">
+  <div class="brand">MaestroCore</div>
+  <div class="nav-links">
+    <a href="index.html">识别</a>
+    <a href="history.html">历史</a>
+    <a href="metronome.html">节拍器</a>
+    <a href="transpose.html" class="active">移调</a>
+    <a href="settings.html">设置</a>
+    <a href="account.html">账号</a>
+  </div>
+  <div class="nav-right"><span class="chip" id="tp-status">待选谱</span></div>
+</nav>
+
+<div class="page">
+  <h1>移调</h1>
+  <p class="sub">拿一首已经在历史里的谱子，改成你手上的调、谱号或者乐器。原谱不动，另存一份新的 MusicXML。</p>
+
+  <div class="card tp-card" id="tp-pick-card">
+    <div class="card-head">
+      <h2>先选一份谱子</h2>
+      <span class="hint">只列你自己识别过的</span>
+    </div>
+    <div class="tp-tabs" id="tp-tabs">
+      <button type="button" class="tp-tab on" data-tab="history">从历史拉取</button>
+      <button type="button" class="tp-tab" data-tab="photo">拍照识别</button>
+    </div>
+
+    <div class="tp-pane" data-pane="history">
+      <div class="tp-field">
+        <label for="tp-no">选哪一首<em class="tp-badge need">必填</em></label>
+        <div class="tp-ctrl">
+          <select id="tp-no"><option value="">历史记录读取中…</option></select>
+        </div>
+      </div>
+      <p class="tp-note">选好之后，曲名、原调、变调点会尽量自动填上。带黄框的是机器读出来的，建议核一眼再转。</p>
+    </div>
+
+    <div class="tp-pane" data-pane="photo" hidden>
+      <p class="tp-note">拍照这条路径没有 AI 讲解，只出谱面：先去「识别」页拍谱子，识别完它会自己进历史，再回来这里选。</p>
+      <a class="btn btn-primary" href="index.html">去识别页拍照 →</a>
+    </div>
+  </div>
+
+  <div class="card tp-card" id="tp-meta-card" hidden>
+    <div class="card-head">
+      <h2>这份谱原本是什么样的</h2>
+      <span class="hint" id="tp-title-chip">—</span>
+    </div>
+
+    <div class="tp-field">
+      <label for="tp-src-inst">原乐器<em class="tp-badge need">必填</em></label>
+      <div class="tp-ctrl">
+        <select id="tp-src-inst"></select>
+      </div>
+      <p class="tp-hint">谱面里一般不写乐器，得你自己说一句。长号、大号这类实音乐器选带“实音”的那个。</p>
+    </div>
+
+    <div class="tp-field">
+      <label for="tp-src-key">原调<em class="tp-badge need">必填</em></label>
+      <div class="tp-ctrl">
+        <select id="tp-src-key"></select>
+        <span class="tp-mark" id="tp-src-key-mark"></span>
+      </div>
+      <p class="tp-hint" id="tp-src-key-hint">填错这里，整首都会转到错的地方去。</p>
+    </div>
+
+    <div class="tp-field">
+      <label>中途变调<em class="tp-badge opt">选填</em></label>
+      <div class="tp-ctrl tp-col">
+        <div class="tp-rows" id="tp-key-rows"></div>
+        <button type="button" class="btn btn-ghost tp-add" id="tp-add-key">＋ 加一条变调</button>
+      </div>
+      <p class="tp-hint">曲子中间换调才需要填：第几小节起改成什么调。不填就按原调一路走到底。</p>
+    </div>
+  </div>
+
+  <div class="card tp-card" id="tp-goal-card" hidden>
+    <div class="card-head">
+      <h2>要转到哪儿</h2>
+      <span class="hint">转完之后是另一份谱，原来的不动</span>
+    </div>
+
+    <div class="tp-tabs" id="tp-modes">
+      <button type="button" class="tp-tab on" data-mode="key">目标调</button>
+      <button type="button" class="tp-tab" data-mode="semitones">按半音</button>
+      <button type="button" class="tp-tab" data-mode="instrument">转乐器</button>
+    </div>
+
+    <div class="tp-field" data-mode-pane="key">
+      <label for="tp-dst-key">目标调<em class="tp-badge need">必填</em></label>
+      <div class="tp-ctrl">
+        <select id="tp-dst-key"></select>
+        <select id="tp-direction" class="tp-mini">
+          <option value="">就近走</option>
+          <option value="up">往上转</option>
+          <option value="down">往下转</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="tp-field" data-mode-pane="semitones" hidden>
+      <label for="tp-semis">移几个半音<em class="tp-badge need">必填</em></label>
+      <div class="tp-ctrl">
+        <input id="tp-semis" type="number" min="-24" max="24" step="1" inputmode="numeric" placeholder="比如 -2 就是往下降一个大二度">
+      </div>
+    </div>
+
+    <div class="tp-field" data-mode-pane="instrument" hidden>
+      <label for="tp-dst-inst">转到哪个乐器<em class="tp-badge need">必填</em></label>
+      <div class="tp-ctrl">
+        <select id="tp-dst-inst"></select>
+      </div>
+      <p class="tp-hint">按记谱规则转：长号换小号，谱子会整体写高一个大二度，吹出来还是同一首。</p>
+    </div>
+
+    <div class="tp-field">
+      <label for="tp-clef">换谱号<em class="tp-badge opt">选填</em></label>
+      <div class="tp-ctrl">
+        <select id="tp-clef">
+          <option value="">不换</option>
+          <option value="treble">高音谱号</option>
+          <option value="bass">低音谱号</option>
+          <option value="alto">中音谱号</option>
+          <option value="tenor">次中音谱号</option>
+        </select>
+        <select id="tp-clef-oct" class="tp-mini">
+          <option value="0">音高不变</option>
+          <option value="1">顺手高八度</option>
+          <option value="-1">顺手低八度</option>
+        </select>
+      </div>
+      <p class="tp-hint">谱号本身不改音高，只是换个读法。低音谱换高音谱又想少画一堆加线，就再勾个高八度。</p>
+    </div>
+
+    <p class="tp-missing" id="tp-missing" hidden></p>
+    <button type="button" class="btn btn-primary tp-go" id="tp-go" disabled>开始转换</button>
+  </div>
+
+  <div class="card tp-card" id="tp-result-card" hidden>
+    <div class="card-head">
+      <h2>转好了</h2>
+      <span class="hint" id="tp-result-chip">—</span>
+    </div>
+    <div class="tp-summary" id="tp-summary"></div>
+    <p class="tp-warn" id="tp-warn" hidden></p>
+    <div class="tp-actions">
+      <button type="button" class="btn btn-primary" id="tp-download">下载 MusicXML</button>
+    </div>
+    <div class="tp-preview" id="tp-preview"></div>
+  </div>
+
+  <div class="card tp-card" id="tp-saved-card" hidden>
+    <div class="card-head">
+      <h2>之前转过的</h2>
+      <span class="hint">只在本账号下，最近 20 份</span>
+    </div>
+    <div class="tp-saved" id="tp-saved"></div>
+  </div>
+</div>
+
+<footer class="foot">MaestroCore · 谱面识别基于开源项目 homr（AGPL-3.0）· 本项目同样以 <a class="src-link" href="https://github.com/MaestroCoreDev/MaestroCore" target="_blank" rel="noopener">AGPL-3.0 开源</a><span class="beian-row"><a class="beian" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">陕ICP备2026037202号-1</a><a class="beian gongan" href="https://beian.mps.gov.cn/#/query/webSearch?code=61019002004613" target="_blank" rel="noreferrer"><img class="beian-ico" src="assets/beian-gongan.png" alt="">陕公网安备61019002004613号</a><a class="beian" href="privacy.html">隐私说明</a></span></footer>
+
+<script src="assets/metronome.js?v=1242"></script>
+<script src="assets/auth-guard.js?v=1242"></script>
+<script src="assets/island.js?v=1248"></script>
+<script src="assets/notice.js?v=1242"></script>
+<script src="assets/app.js?v=1291"></script>
+<script src="assets/transpose.js?v=2"></script>
+</body>
+</html>

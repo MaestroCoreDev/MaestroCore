@@ -102,7 +102,7 @@ py api_server\server.py --port 9000 --no-browser
 
 零依赖，只用 Python 标准库（没装 Flask 也不影响）。浏览器打开 `http://127.0.0.1:8765/` 就能用。
 
-七个页面各是一个独立网址（点导航就换 URL，跟火山引擎控制台一个思路）：
+八个页面各是一个独立网址（点导航就换 URL，跟火山引擎控制台一个思路）：
 
 | 页面 | 地址 | 干什么 |
 | --- | --- | --- |
@@ -110,6 +110,7 @@ py api_server\server.py --port 9000 --no-browser
 | 历史 | `/history.html` | 以前跑过的记录清单 |
 | 记录详情 | `/record.html?no=01` | 某一次的完整结果 |
 | 节拍器 | `/metronome.html` | 网页版节拍器，可跟随谱面按小节自动变速 |
+| 移调 | `/transpose.html` | 拿历史里的谱子改调 / 改谱号 / 换乐器，另存一份 MusicXML |
 | 设置 | `/settings.html` | 音色、重音、音量、玻璃/动画、主题与兑换码、隐私说明入口 |
 | 账号 | `/account.html` | 登录注册、本机账号管理、改密码、注销、退出全部设备 |
 | 隐私 | `/privacy.html` | 账号与谱面数据怎么存、留多久、你的权利 |
@@ -123,12 +124,13 @@ py api_server\server.py --port 9000 --no-browser
 ```
 ai_module/       摘要解析、速度 OCR、模型通道、讲解、归档、副产物、秒表
 api_server/      本地网页服务（标准库 HTTP，一个文件）
-frontend_module/ 网页界面（7 个页面 + 灵动岛 + 网页节拍器）
+frontend_module/ 网页界面（8 个页面 + 灵动岛 + 网页节拍器）
 main_app/        一条龙流水线
 metronome_module/节拍器（独立引擎 + Tk 界面）
+transpose_module/ 移调引擎（MusicXML 后处理，不碰识别主流程）
 rectify_module/  纸张透视矫正
 homr_module/     谱面识别引擎（外部项目，不随本仓库分发）
-tests/           回归测试（账号/会话/兑换码/节拍器分段，30 条）
+tests/           回归测试（账号/会话/兑换码/节拍器分段/移调，47 条）
 history/         历史记录（运行时生成，已 gitignore）
 temp_debug/      副产物（运行时生成，已 gitignore）
 scores/          待识别谱面输入目录（已 gitignore）

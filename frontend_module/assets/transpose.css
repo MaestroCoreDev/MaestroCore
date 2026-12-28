@@ -1,0 +1,200 @@
+/* 移调页专用样式：只补这一页缺的，通用卡片/按钮走 base.css */
+/* grid 会把 [hidden] 顶掉，这里兜一层 */
+.tp-card [hidden], .tp-field[hidden], .tp-pane[hidden] { display: none !important; }
+
+.tp-card { margin-top: 18px; }
+.tp-card .card-head h2 { font-size: 16px; }
+.tp-card .card-head .hint { font-size: 12px; color: var(--mc-text-muted); }
+
+/* 两段式切换：历史 / 拍照，目标方式 */
+.tp-tabs {
+  display: flex; flex-wrap: wrap; gap: 8px;
+  margin: 4px 0 14px;
+}
+.tp-tab {
+  appearance: none;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--mc-border);
+  background: transparent;
+  color: var(--mc-text);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background .18s, color .18s, border-color .18s;
+}
+.tp-tab.on {
+  background: var(--mc-accent);
+  border-color: var(--mc-accent);
+  color: var(--mc-on-accent);
+}
+
+/* 一行一项：左边标题，右边控件 */
+.tp-field {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--mc-border);
+}
+.tp-field:last-of-type { border-bottom: none; }
+.tp-field > label {
+  padding-top: 8px;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.tp-ctrl {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.tp-ctrl.tp-col { flex-direction: column; align-items: stretch; }
+.tp-ctrl select, .tp-ctrl input[type="number"] {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--mc-border);
+  background: var(--mc-surface, rgba(255,255,255,.6));
+  color: var(--mc-text);
+  font-size: 13.5px;
+}
+.tp-ctrl .tp-mini { flex: 0 0 auto; min-width: 120px; }
+
+/* 必填 / 选填 小标 */
+.tp-badge {
+  font-style: normal;
+  font-size: 11px;
+  line-height: 1;
+  padding: 3px 6px;
+  border-radius: 6px;
+  border: 1px solid currentColor;
+  opacity: .85;
+}
+.tp-badge.need { color: #c9412f; }
+.tp-badge.opt { color: var(--mc-text-muted); }
+
+/* 自动填的值：黄框 = 机器读的，建议核对；红框 = 缺/被清空 */
+.tp-soft, .tp-ctrl select.tp-soft, .tp-ctrl input.tp-soft {
+  border-color: #d99a13 !important;
+  box-shadow: 0 0 0 2px rgba(217,154,19,.14);
+}
+.tp-missing, .tp-ctrl select.tp-missing, .tp-ctrl input.tp-missing {
+  border-color: #d33b28 !important;
+  box-shadow: 0 0 0 2px rgba(211,59,40,.14);
+}
+.tp-mark { flex: 1 1 130px; min-width: 110px; font-size: 12px; line-height: 1.5; color: var(--mc-text-muted); }
+
+.tp-hint {
+  grid-column: 1 / -1;
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--mc-text-muted);
+}
+.tp-note {
+  margin: 6px 0 2px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--mc-text-muted);
+}
+
+/* 变调点清单 */
+.tp-rows { display: flex; flex-direction: column; gap: 8px; }
+.tp-rows:empty { display: none; }
+.tp-krow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tp-krow .tp-mw { display: flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--mc-text-muted); }
+.tp-krow input[type="number"] { width: 66px; flex: 0 0 auto; }
+.tp-krow select { flex: 1 1 160px; }
+.tp-krow .tp-del {
+  appearance: none; border: none; background: transparent;
+  color: var(--mc-text-muted); cursor: pointer; font-size: 17px; line-height: 1;
+  padding: 2px 6px; border-radius: 6px;
+}
+.tp-krow .tp-del:hover { background: rgba(211,59,40,.12); color: #d33b28; }
+.tp-add { align-self: flex-start; margin-top: 2px; }
+
+/* 缺参数提示 + 主按钮 */
+.tp-missing {
+  margin: 12px 0 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(211,59,40,.1);
+  border: 1px solid rgba(211,59,40,.35);
+  color: #c9412f;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.tp-go { margin-top: 14px; min-width: 140px; }
+.tp-go:disabled { opacity: .5; cursor: not-allowed; }
+
+/* 结果 */
+.tp-summary { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.tp-summary .tp-kv {
+  display: flex; align-items: baseline; gap: 7px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: var(--mc-surface, rgba(255,255,255,.55));
+  border: 1px solid var(--mc-border);
+  font-size: 12.5px;
+}
+.tp-summary .tp-kv b { font-size: 13.5px; font-weight: 600; }
+.tp-summary .tp-kv span { color: var(--mc-text-muted); }
+.tp-warn {
+  margin: 0 0 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(217,154,19,.12);
+  border: 1px solid rgba(217,154,19,.4);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+.tp-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+
+/* 预览：每小节一行，音名横排 */
+.tp-preview { border-top: 1px solid var(--mc-border); padding-top: 6px; }
+.tp-mrow {
+  display: flex;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px dashed var(--mc-border);
+  font-size: 13px;
+  align-items: baseline;
+}
+.tp-mrow:last-child { border-bottom: none; }
+.tp-mrow .tp-mno { flex: 0 0 52px; color: var(--mc-text-muted); font-size: 12px; }
+.tp-mrow .tp-mtag { flex: 0 0 auto; font-size: 11.5px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--mc-border); color: var(--mc-text-muted); }
+.tp-mrow .tp-mnotes { flex: 1 1 auto; min-width: 0; word-break: break-word; line-height: 1.7; }
+
+.tp-saved { display: flex; flex-direction: column; gap: 8px; }
+.tp-srow {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 8px 0; border-bottom: 1px solid var(--mc-border); font-size: 13px;
+}
+.tp-srow:last-child { border-bottom: none; }
+.tp-srow .tp-sname { flex: 1 1 200px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tp-srow .tp-swhen { color: var(--mc-text-muted); font-size: 12px; }
+
+/* 手机端：标题与控件上下排 */
+@media (max-width: 768px), (hover: none) and (max-width: 1024px) {
+  .tp-field { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px 0; }
+  .tp-field > label { padding-top: 0; }
+  .tp-ctrl { width: 100%; }
+  .tp-ctrl select, .tp-ctrl input[type="number"] { flex: 1 1 100%; }
+  .tp-ctrl .tp-mini { flex: 1 1 100%; }
+  .tp-krow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .tp-krow .tp-mw { grid-column: 1; justify-self: start; }
+  .tp-krow select { grid-column: 1 / -1; }
+  .tp-krow .tp-del { grid-column: 2; grid-row: 1; align-self: center; }
+  /* 上面 .tp-ctrl input 那组把宽度拉满了，这里按更深一层压回来 */
+  .tp-ctrl .tp-krow input[type="number"] { flex: 0 0 62px; width: 62px; }
+  .tp-tab { padding: 8px 15px; font-size: 13.5px; }
+  .tp-go { width: 100%; padding: 12px; }
+  .tp-mrow { flex-wrap: wrap; }
+  .tp-mrow .tp-mno { flex: 0 0 44px; }
+}

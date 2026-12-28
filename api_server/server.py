@@ -52,7 +52,7 @@ AI_DIR = ROOT / "ai_module"
 THEME_DIR = ROOT / "theme_module"
 HISTORY_DIR = ROOT / "history"
 
-for p in (str(AI_DIR), str(THEME_DIR), str(ROOT / "main_app")):
+for p in (str(AI_DIR), str(THEME_DIR), str(ROOT / "main_app"), str(ROOT)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
@@ -940,6 +940,233 @@ def _history_result(number):
     return None
 
 
+# ---------------------------------------------------------------- 移调（MusicXML 后处理）
+# 只吃已经存在的谱面，吐一份新谱面：不碰 HOMR 识别主流程，也不覆盖原谱。
+# 引擎在 transpose_module/：纯 Python 那份是默认，装了 music21 可以切严格模式。
+TRANSPOSE_DIR = VAR_DIR / "transpose"
+TRANSPOSE_MAX_BYTES = 8 * 1024 * 1024
+_transpose_lock = threading.Lock()
+
+
+def _transpose_dir(owner):
+    folder = TRANSPOSE_DIR / (owner or "anon")
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    return folder
+
+
+def _history_score(no):
+    """按编号找那首曲子的 MusicXML：返回 (记录, 路径)；没有谱面时路径是 None。"""
+    for rec in _index_records():
+        if str(rec.get("index", "")).zfill(2) == str(no).zfill(2):
+            folder = HISTORY_DIR / (rec.get("folder") or "")
+            for name in ("score.musicxml", "score.xml"):
+                cand = folder / name
+                if cand.is_file():
+                    return rec, cand
+            return rec, None
+    return None, None
+
+
+def _transpose_source(handler, no):
+    """读一份谱面的元信息，给页面自动填表用。返回 (数据, 状态码)。"""
+    user = _account(handler)
+    if not user:
+        return {"error": "先登录账号再用移调"}, 401
+    rec, path = _history_score(no)
+    if rec is None:
+        return {"error": "没有这条记录"}, 404
+    owner = _owner(handler)
+    folder = rec.get("folder") or ""
+    if folder and folder not in _sess_folders(owner):
+        return {"error": "这条记录不属于当前账号"}, 403
+    if path is None:
+        return {"error": "这首曲子只有结果，没有存谱面文件", "no_any": True}, 404
+    from transpose_module import engine as transpose_engine
+    try:
+        meta = transpose_engine.source_meta(str(path), rec.get("title") or "")
+    except transpose_engine.TransposeError as exc:
+        return {"error": str(exc)}, 400
+    meta.update({
+        "ok": True,
+        "no": str(no).zfill(2),
+        "folder": folder,
+        "source_url": "/api/transpose/source?no=%s" % str(no).zfill(2),
+        "keys": _transpose_key_options(),
+        "instruments": __import__("transpose_module.instruments", fromlist=["x"]).catalogue(),
+        "clefs": _transpose_clef_options(),
+        "saved": _transpose_saved(owner),
+    })
+    return meta, 200
+
+
+def _transpose_key_options():
+    from transpose_module import keys as tkeys
+    order = ("C", "G", "D", "A", "E", "B", "F#", "C#",
+             "F", "Bb", "Eb", "Ab", "Db", "Gb", "Cb")
+    out = []
+    for name in order:
+        f = tkeys.MAJOR_FIFTHS.get(name)
+        if f is None:
+            continue
+        out.append({"key": name, "label": "%s 大调（%s）" % (name, tkeys.key_signature_label(f))})
+    for name in ("A", "E", "B", "F#", "C#", "D", "G", "C", "F", "Bb", "Eb"):
+        f = tkeys.MINOR_FIFTHS.get(name)
+        if f is None:
+            continue
+        out.append({"key": name, "mode": "minor",
+                    "label": "%s 小调（%s）" % (name, tkeys.key_signature_label(f))})
+    return out
+
+
+def _transpose_clef_options():
+    from transpose_module import instruments as tinst
+    return [{"clef": k, "label": v} for k, v in tinst.CLEF_LABELS.items()]
+
+
+def _transpose_saved(owner):
+    """这个账号之前转出来的谱（最新的在前，最多 20 条）。"""
+    folder = _transpose_dir(owner)
+    rows = []
+    try:
+        for f in sorted(folder.glob("*.musicxml"), key=lambda x: x.stat().st_mtime, reverse=True)[:20]:
+            meta_path = f.with_suffix(".json")
+            meta = _load_json(meta_path) or {}
+            rows.append({
+                "id": f.stem,
+                "title": meta.get("title") or f.stem,
+                "source_no": meta.get("source_no") or "",
+                "target": meta.get("target") or "",
+                "created": meta.get("created") or "",
+                "url": "/api/transpose/file/%s" % f.stem,
+            })
+    except OSError:
+        pass
+    return rows
+
+
+def _transpose_generate(handler, payload):
+    """真正干活：读原谱 → 移调 → 写新文件 → 回结果 + 预览。"""
+    from transpose_module import engine as transpose_engine
+    try:
+        from transpose_module import music21_engine as t21
+    except Exception:  # noqa: BLE001
+        t21 = None
+
+    user = _account(handler)
+    if not user:
+        return {"error": "先登录账号再移调"}, 401
+    no = str(payload.get("no") or "").strip()
+    if not no:
+        return {"error": "没给要转哪一首（no）"}, 400
+    rec, path = _history_score(no)
+    if rec is None:
+        return {"error": "没有这条记录"}, 404
+    owner = _owner(handler)
+    folder = rec.get("folder") or ""
+    if folder and folder not in _sess_folders(owner):
+        return {"error": "这条记录不属于当前账号"}, 403
+    if path is None:
+        return {"error": "这首曲子只有结果，没有存谱面文件"}, 404
+    try:
+        size = path.stat().st_size
+    except OSError:
+        return {"error": "谱面文件读不到"}, 500
+    if size > TRANSPOSE_MAX_BYTES:
+        return {"error": "这份谱面太大了，超过 8MB 不适合在网页里转"}, 413
+
+    opts = {
+        "mode": payload.get("mode") or "key",
+        "target_key": payload.get("target_key") or "",
+        "target_mode": payload.get("target_mode") or "major",
+        "semitones": payload.get("semitones"),
+        "direction": payload.get("direction") or "",
+        "source_instrument": payload.get("source_instrument") or "",
+        "target_instrument": payload.get("target_instrument") or "",
+        "clef": payload.get("clef") or "",
+        "clef_octave": payload.get("clef_octave") or 0,
+        "source_keys": payload.get("source_keys") or [],
+    }
+    engine_name = (payload.get("engine") or "builtin").lower()
+    use21 = engine_name == "music21" and t21 is not None and t21.available()
+
+    out_dir = _transpose_dir(owner)
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    fid = "%s_%s" % (stamp, secrets.token_hex(3))
+    dst = out_dir / (fid + ".musicxml")
+    ref = out_dir / (fid + ".builtin.musicxml")
+
+    try:
+        if use21:
+            result, preview = t21.transpose_file(str(path), str(dst), opts)
+            b_result, _b_preview = transpose_engine.transpose_file(str(path), str(ref), opts)
+            result["cross_ok"] = result.get("cross_ok", True)
+            result["engine"] = "music21"
+            try:
+                result["cross_ok"] = bool(t21.cross_check(str(path), str(dst), str(ref)))
+            except Exception:  # noqa: BLE001
+                result["cross_ok"] = None
+            if ref.exists():
+                ref.unlink()
+        else:
+            result, preview = transpose_engine.transpose_file(str(path), str(dst), opts)
+    except transpose_engine.TransposeError as exc:
+        return {"error": str(exc)}, 400
+    except Exception as exc:  # noqa: BLE001
+        return {"error": _err("移调失败：", exc)}, 500
+
+    target_desc = (result.get("instrument") or "") or (result.get("target_key") or "")
+    meta = {
+        "id": fid,
+        "owner": owner,
+        "source_no": str(no).zfill(2),
+        "title": rec.get("title") or "",
+        "target": target_desc,
+        "opts": opts,
+        "delta": result.get("delta"),
+        "engine": result.get("engine"),
+        "created": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    try:
+        with _transpose_lock:
+            (out_dir / (fid + ".json")).write_text(
+                json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError:
+        pass
+
+    result.update({
+        "ok": True,
+        "id": fid,
+        "no": str(no).zfill(2),
+        "title": rec.get("title") or "",
+        "download": "/api/transpose/file/%s" % fid,
+        "preview": preview,
+        "key_changes": result.get("key_changes") or [],
+    })
+    return result, 200
+
+
+def _transpose_file(handler, fid):
+    """把转出来的谱发回去：只给本人，别的账号拿不到。"""
+    if not SID_RE.match(str(fid or "")) and not re.match(r"^[A-Za-z0-9_\-]{6,64}$", str(fid or "")):
+        return {"error": "文件名不合法"}, 400
+    user = _account(handler)
+    if not user:
+        return {"error": "先登录账号再下载"}, 401
+    owner = _owner(handler)
+    path = _transpose_dir(owner) / (str(fid) + ".musicxml")
+    try:
+        target = path.resolve()
+        base = _transpose_dir(owner).resolve()
+    except OSError:
+        return {"error": "文件读不到"}, 404
+    if base not in target.parents or not target.is_file():
+        return {"error": "没有这份谱"}, 404
+    return {"file": target, "name": (str(fid) + ".musicxml")}, 200
+
+
 def latest_payload():
     """最近一次结果：先看 history 里最新的，再看根目录兜底。"""
     records = _index_records()
@@ -1538,6 +1765,23 @@ class Handler(BaseHTTPRequestHandler):
             owned = _sess_folders(owner) or (
                 _claim_legacy(owner, records) if accounts.is_admin(user) else [])
             return self._json([r for r in records if (r.get("folder") or "") in owned])
+        if route == "/api/transpose/source":
+            qs = parse_qs(urlparse(self.path).query)
+            no = ((qs.get("no") or [""])[0] or "").strip()
+            data, code = _transpose_source(self, no)
+            return self._json(data, code)
+        if route.startswith("/api/transpose/file/"):
+            fid = route.rsplit("/", 1)[-1]
+            data, code = _transpose_file(self, fid)
+            if data.get("file") is not None:
+                try:
+                    raw = data["file"].read_bytes()
+                except OSError:
+                    return self._json({"error": "文件读不到"}, 404)
+                return self._send(200, raw, "application/xml; charset=utf-8",
+                                  extra={"Content-Disposition":
+                                         'attachment; filename="%s"' % data.get("name")})
+            return self._json(data, code)
         if route.startswith("/api/result/"):
             number = route.rsplit("/", 1)[-1]
             owner = _owner(self)
@@ -1812,6 +2056,10 @@ class Handler(BaseHTTPRequestHandler):
             _audit("account_delete", f'{res.get("name") or ""}|{res.get("id") or ""}', ip)
             return self._send(200, res,
                               extra={"Set-Cookie": accounts_clear_cookie(self._https())})
+
+        if route == "/api/transpose":
+            data, code = _transpose_generate(self, self._body_json())
+            return self._json(data, code)
 
         if route == "/api/history/delete":
             # 删除一条历史：动画在前端先播完，再调这里做物理删除
