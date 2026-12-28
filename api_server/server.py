@@ -970,20 +970,37 @@ def _history_score(no):
     return None, None
 
 
-def _transpose_source(handler, no):
-    """读一份谱面的元信息，给页面自动填表用。返回 (数据, 状态码)。"""
+def _transpose_source(handler, no, tid=""):
+    """读一份谱面的元信息，给页面自动填表用。返回 (数据, 状态码)。
+
+    两种源：识别历史（no=01）和转换历史（tid=20261228_201345_ab12cd），
+    转过的谱还能再转一次——比如长号→小号之后想再给圆号转一份。
+    """
     user = _account(handler)
     if not user:
         return {"error": "先登录账号再用移调"}, 401
-    rec, path = _history_score(no)
-    if rec is None:
-        return {"error": "没有这条记录"}, 404
+    if not str(tid or "").strip() and not str(no or "").strip():
+        return {"error": "没给要读哪一份（no 或 tid）"}, 400
+    if str(tid or "").strip():
+        rec, path, bad = _transpose_pick(handler, {"tid": tid})
+        if bad:
+            return bad
+        kind = "transpose"
+        label_no = ""
+    else:
+        rec, path = _history_score(no)
+        if rec is None:
+            return {"error": "没有这条记录"}, 404
+        kind = "history"
+        label_no = str(no).zfill(2)
+        owner = _owner(handler)
+        folder = rec.get("folder") or ""
+        if folder and folder not in _sess_folders(owner):
+            return {"error": "这条记录不属于当前账号"}, 403
+        if path is None:
+            return {"error": "这首曲子只有结果，没有存谱面文件", "no_any": True}, 404
     owner = _owner(handler)
     folder = rec.get("folder") or ""
-    if folder and folder not in _sess_folders(owner):
-        return {"error": "这条记录不属于当前账号"}, 403
-    if path is None:
-        return {"error": "这首曲子只有结果，没有存谱面文件", "no_any": True}, 404
     from transpose_module import engine as transpose_engine
     try:
         meta = transpose_engine.source_meta(str(path), rec.get("title") or "")
@@ -991,13 +1008,16 @@ def _transpose_source(handler, no):
         return {"error": str(exc)}, 400
     meta.update({
         "ok": True,
-        "no": str(no).zfill(2),
+        "kind": kind,
+        "no": label_no,
+        "tid": str(tid or "").strip(),
         "folder": folder,
-        "source_url": "/api/transpose/source?no=%s" % str(no).zfill(2),
+        "title": rec.get("title") or "",
+        "source_no": rec.get("source_no") or label_no or "",
         "keys": _transpose_key_options(),
         "instruments": __import__("transpose_module.instruments", fromlist=["x"]).catalogue(),
         "clefs": _transpose_clef_options(),
-        "saved": _transpose_saved(owner),
+        "saved": _transpose_saved(owner, limit=50),
     })
     return meta, 200
 
@@ -1026,25 +1046,79 @@ def _transpose_clef_options():
     return [{"clef": k, "label": v} for k, v in tinst.CLEF_LABELS.items()]
 
 
-def _transpose_saved(owner):
-    """这个账号之前转出来的谱（最新的在前，最多 20 条）。"""
+def _transpose_saved(owner, limit=20):
+    """这个账号之前转出来的谱（最新的在前）。"""
     folder = _transpose_dir(owner)
     rows = []
     try:
-        for f in sorted(folder.glob("*.musicxml"), key=lambda x: x.stat().st_mtime, reverse=True)[:20]:
-            meta_path = f.with_suffix(".json")
-            meta = _load_json(meta_path) or {}
-            rows.append({
-                "id": f.stem,
-                "title": meta.get("title") or f.stem,
-                "source_no": meta.get("source_no") or "",
-                "target": meta.get("target") or "",
-                "created": meta.get("created") or "",
-                "url": "/api/transpose/file/%s" % f.stem,
-            })
+        files = sorted(folder.glob("*.musicxml"), key=lambda x: x.stat().st_mtime, reverse=True)[:limit]
     except OSError:
-        pass
+        files = []
+    for f in files:
+        meta_path = f.with_suffix(".json")
+        meta = _load_json(meta_path) or {}
+        rows.append({
+            "id": f.stem,
+            "title": meta.get("title") or f.stem,
+            "source_no": meta.get("source_no") or "",
+            "target": meta.get("target") or "",
+            "created": meta.get("created") or "",
+            "url": "/api/transpose/file/%s" % f.stem,
+        })
     return rows
+
+
+# 转换产物的文件名固定是 日期_时间_6位随机，别的一律不认
+_TRANSPOSE_ID_RE = re.compile(r"^[0-9]{8}_[0-9]{6}_[0-9a-f]{6}$")
+
+
+def _transpose_meta(owner, fid):
+    """读转过的谱当时记下的元信息（原来的曲名、从哪首转来的）。"""
+    try:
+        meta = _load_json(_transpose_dir(owner) / (fid + ".json")) or {}
+    except Exception:  # noqa: BLE001
+        meta = {}
+    return meta if isinstance(meta, dict) else {}
+
+
+def _transpose_pick(handler, payload):
+    """定这次转哪份谱：识别历史（no）或转换历史（tid）。
+
+    返回 (记录, 路径, 错误)；正常时错误是 None。
+    """
+    owner = _owner(handler)
+    tid = str(payload.get("tid") or "").strip()
+    if tid:
+        if not _TRANSPOSE_ID_RE.match(tid):
+            return None, None, ({"error": "文件编号不对"}, 400)
+        path = _transpose_dir(owner) / (tid + ".musicxml")
+        if not path.is_file():
+            return None, None, ({"error": "没有这份转过的谱"}, 404)
+        meta = _transpose_meta(owner, tid)
+        rec = {"title": meta.get("title") or "转过的谱",
+               "source_no": meta.get("source_no") or "",
+               "folder": ""}
+        return rec, path, None
+    no = str(payload.get("no") or "").strip()
+    if not no:
+        return None, None, ({"error": "没给要转哪一首（no 或 tid）"}, 400)
+    rec, path = _history_score(no)
+    if rec is None:
+        return None, None, ({"error": "没有这条记录"}, 404)
+    folder = rec.get("folder") or ""
+    if folder and folder not in _sess_folders(owner):
+        return None, None, ({"error": "这条记录不属于当前账号"}, 403)
+    if path is None:
+        return None, None, ({"error": "这首曲子只有结果，没有存谱面文件"}, 404)
+    return rec, path, None
+
+
+def _transpose_list(handler):
+    """转换历史：历史页第二个页签用它，也能被移调页当源。"""
+    if not _account(handler):
+        return {"error": "先登录账号"}, 401
+    owner = _owner(handler)
+    return {"ok": True, "items": _transpose_saved(owner, limit=60)}, 200
 
 
 def _transpose_generate(handler, payload):
@@ -1058,18 +1132,12 @@ def _transpose_generate(handler, payload):
     user = _account(handler)
     if not user:
         return {"error": "先登录账号再移调"}, 401
-    no = str(payload.get("no") or "").strip()
-    if not no:
-        return {"error": "没给要转哪一首（no）"}, 400
-    rec, path = _history_score(no)
-    if rec is None:
-        return {"error": "没有这条记录"}, 404
+    rec, path, bad = _transpose_pick(handler, payload)
+    if bad:
+        return bad
     owner = _owner(handler)
-    folder = rec.get("folder") or ""
-    if folder and folder not in _sess_folders(owner):
-        return {"error": "这条记录不属于当前账号"}, 403
-    if path is None:
-        return {"error": "这首曲子只有结果，没有存谱面文件"}, 404
+    no = str(payload.get("no") or "").strip()
+    tid = str(payload.get("tid") or "").strip()
     try:
         size = path.stat().st_size
     except OSError:
@@ -1121,7 +1189,8 @@ def _transpose_generate(handler, payload):
     meta = {
         "id": fid,
         "owner": owner,
-        "source_no": str(no).zfill(2),
+        "source_no": rec.get("source_no") or (str(no).zfill(2) if no else ""),
+        "from_tid": tid,
         "title": rec.get("title") or "",
         "target": target_desc,
         "opts": opts,
@@ -1139,7 +1208,8 @@ def _transpose_generate(handler, payload):
     result.update({
         "ok": True,
         "id": fid,
-        "no": str(no).zfill(2),
+        "no": rec.get("source_no") or (str(no).zfill(2) if no else ""),
+        "from_tid": tid,
         "title": rec.get("title") or "",
         "download": "/api/transpose/file/%s" % fid,
         "preview": preview,
@@ -1299,6 +1369,7 @@ def _run_pipeline_job(job_id, payload, owner="", quota_keys=()):
                 provider=payload.get("provider") or "doubao",
                 title=payload.get("title") or None,
                 role=payload.get("role") or None,
+                no_ai=bool(payload.get("no_ai")),
             )
         log.flush()
         if not result:
@@ -1765,10 +1836,14 @@ class Handler(BaseHTTPRequestHandler):
             owned = _sess_folders(owner) or (
                 _claim_legacy(owner, records) if accounts.is_admin(user) else [])
             return self._json([r for r in records if (r.get("folder") or "") in owned])
+        if route == "/api/transpose/list":
+            data, code = _transpose_list(self)
+            return self._json(data, code)
         if route == "/api/transpose/source":
             qs = parse_qs(urlparse(self.path).query)
             no = ((qs.get("no") or [""])[0] or "").strip()
-            data, code = _transpose_source(self, no)
+            tid = ((qs.get("tid") or [""])[0] or "").strip()
+            data, code = _transpose_source(self, no, tid)
             return self._json(data, code)
         if route.startswith("/api/transpose/file/"):
             fid = route.rsplit("/", 1)[-1]
@@ -2195,6 +2270,8 @@ class Handler(BaseHTTPRequestHandler):
                 "provider": payload.get("provider") or "",
                 "title": payload.get("title") or "",
                 "role": payload.get("role") or "",
+                # 只识别不讲解的单子跟带讲解的单子不是一回事，不能互相复用
+                "no_ai": "1" if payload.get("no_ai") else "",
             }, owner) if raws else None      # 走服务器路径的老接口没有字节可比，不做复用
             hit = _cache_get(sig)
             if hit:

@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="assets/island.css?v=1245">
 <link rel="stylesheet" href="assets/aura.css?v=1242">
   <link rel="stylesheet" href="assets/aurora.css?v=1203">
-<link rel="stylesheet" href="assets/transpose.css?v=4">
+<link rel="stylesheet" href="assets/transpose.css?v=5">
 <link rel="icon" href="assets/img/favicon.ico">
 <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
 <meta name="theme-color" content="#f6f6f8">
@@ -42,27 +42,30 @@
   <div class="card tp-card" id="tp-pick-card">
     <div class="card-head">
       <h2>先选一份谱子</h2>
-      <span class="hint">只列你自己识别过的</span>
-    </div>
-    <div class="tp-tabs" id="tp-tabs">
-      <button type="button" class="tp-tab on" data-tab="history">从历史拉取</button>
-      <button type="button" class="tp-tab" data-tab="photo">拍照识别</button>
+      <span class="hint">识别历史 + 转换历史，只列你自己的</span>
     </div>
 
-    <div class="tp-pane" data-pane="history">
-      <div class="tp-field">
-        <label for="tp-no">选哪一首<em class="tp-badge need">必填</em></label>
-        <div class="tp-ctrl">
-          <select id="tp-no"><option value="">历史记录读取中…</option></select>
-        </div>
+    <div class="tp-field">
+      <label for="tp-no">选哪一首<em class="tp-badge need">必填</em></label>
+      <div class="tp-ctrl">
+        <select id="tp-no"><option value="">读取中…</option></select>
       </div>
-      <p class="tp-note">选好之后，曲名、原调、变调点会尽量自动填上。带黄框的是机器读出来的，建议核一眼再转。</p>
+      <p class="tp-hint">识别过的曲子在「识别历史」，以前转出来的谱在「转换历史」——转过的还能再拿回来转第二次。</p>
     </div>
 
-    <div class="tp-pane" data-pane="photo" hidden>
-      <p class="tp-note">拍照这条路径没有 AI 讲解，只出谱面：先去「识别」页拍谱子，识别完它会自己进历史，再回来这里选。</p>
-      <a class="btn btn-primary" href="index.html">去识别页拍照 →</a>
+    <div class="tp-field">
+      <label>现拍一张<em class="tp-badge opt">选填</em></label>
+      <div class="tp-ctrl tp-quick">
+        <button type="button" class="tp-q" id="tp-q-camera">拍照</button>
+        <button type="button" class="tp-q" id="tp-q-album">从相册选</button>
+        <button type="button" class="tp-q" id="tp-q-file">电脑上选</button>
+      </div>
+      <p class="tp-hint" id="tp-q-hint">这三条都只识别谱面、不出 AI 讲解：认完直接当这次转调的源谱，不用先去识别页跑一趟。</p>
     </div>
+
+    <div class="tp-drop" id="tp-drop" hidden>把照片拖到这里，或点上面任意一个</div>
+    <input type="file" id="tp-file-camera" accept="image/*" capture="environment" hidden>
+    <input type="file" id="tp-file-album" accept="image/*" multiple hidden>
   </div>
 
   <div class="card tp-card" id="tp-meta-card" hidden>
@@ -178,7 +181,7 @@
   <div class="card tp-card" id="tp-saved-card" hidden>
     <div class="card-head">
       <h2>之前转过的</h2>
-      <span class="hint">只在本账号下，最近 20 份</span>
+      <span class="hint">只在本账号下，最近 50 份</span>
     </div>
     <div class="tp-saved" id="tp-saved"></div>
   </div>
@@ -191,6 +194,6 @@
 <script src="assets/island.js?v=1248"></script>
 <script src="assets/notice.js?v=1242"></script>
 <script src="assets/app.js?v=1291"></script>
-<script src="assets/transpose.js?v=3"></script>
+<script src="assets/transpose.js?v=4"></script>
 </body>
 </html>

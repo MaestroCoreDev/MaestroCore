@@ -1,5 +1,6 @@
-/* 移调页：选谱 → 填原谱信息 → 定目标 → 转换 + 预览。
-   全部走已有登录态（MC.get/MC.post 自带 X-MC-Auth），不碰识别主流程。 */
+/* 移调页：选谱（识别历史 / 转换历史 / 现拍一张）→ 填原谱信息 → 定目标 → 转换 + 预览。
+   全部走已有登录态（MC.get/MC.post 自带 X-MC-Auth），不碰识别主流程。
+   现拍那条走 /api/analyze 加 no_ai：只出谱面、不叫模型讲一遍，认完直接进历史当源谱。 */
 (function () {
   "use strict";
 
@@ -10,12 +11,14 @@
 
   const state = {
     meta: null,        // 当前谱面的元信息（/api/transpose/source 的返回）
+    srcQuery: "",      // 当前源谱对应的查询串，刷新「转过的」列表时复用
     mode: "key",       // key | semitones | instrument
     saved: [],         // 之前转过的
     lastFile: null,    // 最近一次转换产出的文件 id
     lastFileDesc: "",
     soft: {},          // 自动填的字段 → 黄框提示
     confirmed: 0,      // 音域差太多时，第一次点只做确认，第二次才真转
+    busy: false,       // 正在上传/识别，别让人连点
   };
 
   function mark(el, kind) {
@@ -31,7 +34,7 @@
     else { el.hidden = true; el.textContent = ""; }
   }
 
-  /* ---------------- 下拉数据 ---------------- */
+  /* ---------------- 下拉填充 ---------------- */
   function fillKeys(sel, keys, placeholder) {
     sel.innerHTML = "";
     if (placeholder) {
@@ -64,44 +67,89 @@
     });
   }
 
-  /* ---------------- 历史列表 ---------------- */
+  /* ---------------- 选谱：识别历史 + 转换历史 ---------------- */
+  function optGroup(label) {
+    const g = document.createElement("optgroup");
+    g.label = label;
+    return g;
+  }
+
   async function loadHistory() {
     const sel = $("tp-no");
-    let list = [];
+    let hist = [];
+    let made = [];
     try {
       const data = await MC.get("/api/history");
-      list = Array.isArray(data) ? data : (data && data.records) || [];
-    } catch (err) {
-      sel.innerHTML = '<option value="">历史没读出来：' + esc(err.message || "接口出错") + "</option>";
-      return;
-    }
-    if (!list.length) {
-      sel.innerHTML = '<option value="">历史里还没有谱子，先去识别页拍一张</option>';
+      hist = Array.isArray(data) ? data : (data && data.records) || [];
+    } catch (_) { hist = []; }
+    try {
+      const t = await MC.get("/api/transpose/list");
+      made = (t && t.items) || [];
+    } catch (_) { made = []; }
+
+    if (!hist.length && !made.length) {
+      sel.innerHTML = '<option value="">还没有谱子：用上面的「拍照 / 从相册选 / 电脑上选」认一张</option>';
       return;
     }
     sel.innerHTML = '<option value="">选一首…</option>';
-    list.forEach((rec) => {
-      const o = document.createElement("option");
-      o.value = String(rec.index || "");
-      o.textContent = (rec.index ? rec.index + " · " : "") + (rec.title || "未命名");
-      sel.appendChild(o);
-    });
+    if (hist.length) {
+      const g = optGroup("识别历史");
+      hist.forEach((rec) => {
+        const o = document.createElement("option");
+        o.value = "h:" + String(rec.index || "");
+        o.textContent = "识别 " + (rec.index ? rec.index + " · " : "") + (rec.title || "未命名");
+        g.appendChild(o);
+      });
+      sel.appendChild(g);
+    }
+    if (made.length) {
+      const g = optGroup("转换历史");
+      made.forEach((it) => {
+        const o = document.createElement("option");
+        o.value = "t:" + it.id;
+        o.textContent = "转过 · " + (it.title || "乐谱") + (it.target ? " → " + it.target : "");
+        g.appendChild(o);
+      });
+      sel.appendChild(g);
+    }
   }
 
-  /* ---------------- 选中一首之后自动填 ---------------- */
-  async function pickScore(no) {
-    if (!no) {
+  /* 下拉值是带前缀的：h:01 走识别历史，t:2026… 走转换历史 */
+  function splitPick(value) {
+    const s = String(value || "");
+    if (s.indexOf("h:") === 0) return { kind: "history", no: s.slice(2), tid: "" };
+    if (s.indexOf("t:") === 0) return { kind: "transpose", no: "", tid: s.slice(2) };
+    return { kind: "", no: "", tid: "" };
+  }
+
+  function sourceURL(pick) {
+    return pick.kind === "transpose"
+      ? "/api/transpose/source?tid=" + encodeURIComponent(pick.tid)
+      : "/api/transpose/source?no=" + encodeURIComponent(pick.no);
+  }
+
+  function pad2(n) {
+    const s = String(n == null ? "" : n);
+    return s.length < 2 ? "0" + s : s;
+  }
+
+  /* ---------------- 选中一份之后自动填 ---------------- */
+  async function pickScore(value) {
+    const pick = splitPick(value);
+    if (!pick.kind) {
       ["tp-meta-card", "tp-goal-card", "tp-result-card"].forEach((id) => { $(id).hidden = true; });
       $("tp-status").textContent = "待选谱";
       state.meta = null;
+      state.srcQuery = "";
       return;
     }
     $("tp-status").textContent = "读谱中…";
     let data;
     try {
-      data = await MC.get("/api/transpose/source?no=" + encodeURIComponent(no));
+      data = await MC.get(sourceURL(pick));
     } catch (err) {
       state.meta = null;
+      state.srcQuery = "";
       state.soft = {};
       $("tp-status").textContent = "读谱失败";
       $("tp-meta-card").hidden = false;
@@ -123,12 +171,14 @@
       return;
     }
     state.meta = data;
+    state.srcQuery = sourceURL(pick);
     state.soft = {};
     $("tp-status").textContent = "已载入";
     $("tp-meta-card").hidden = false;
     $("tp-goal-card").hidden = false;
     $("tp-result-card").hidden = true;
-    $("tp-title-chip").textContent = (data.title || "未命名") + " · " + (data.measures || 0) + " 小节";
+    $("tp-title-chip").textContent = (data.title || "未命名") + " · " + (data.measures || 0) + " 小节" +
+      (data.kind === "transpose" ? " · 源：转过的谱" : "");
 
     /* 多声部要不要拦：现在只处理第一声部，钢琴双谱表 / 总谱 / 合唱会漏声部，必须说清楚 */
     if (data.multi_part) {
@@ -191,6 +241,7 @@
     $("tp-clef-oct").value = "0";
 
     refreshGate();
+    loadSaved();
   }
 
   /* ---------------- 变调点行 ---------------- */
@@ -279,7 +330,7 @@
     mark($("tp-dst-inst"), state.mode !== "instrument" ? null : ($("tp-dst-inst").value ? null : "missing"));
     mark($("tp-semis"), state.mode !== "semitones" ? null : ($("tp-semis").value.trim() ? null : "missing"));
 
-    $("tp-go").disabled = miss.length > 0;
+    $("tp-go").disabled = miss.length > 0 || state.busy;
     $("tp-go").textContent = "开始转换";
     state.confirmed = 0;
     if (miss.length) {
@@ -308,14 +359,16 @@
       return;
     }
 
+    const pick = splitPick($("tp-no").value);
     const payload = {
-      no: state.meta.no,
       mode: state.mode,
       source_instrument: $("tp-src-inst").value,
       clef: $("tp-clef").value || "",
       clef_octave: parseInt($("tp-clef-oct").value, 10) || 0,
       source_keys: withPrimary(),
     };
+    if (pick.kind === "transpose") payload.tid = pick.tid;
+    else payload.no = pick.no || (state.meta && state.meta.no) || "";
     if (state.mode === "key") {
       const v = $("tp-dst-key").value.split("|");
       payload.target_key = v[0];
@@ -422,9 +475,8 @@
   async function loadSaved() {
     let list = state.saved;
     try {
-      const data = await MC.get("/api/transpose/source?no=" + encodeURIComponent(state.meta.no));
-      list = data.saved || [];
-      state.saved = list;
+      const data = state.srcQuery ? await MC.get(state.srcQuery) : null;
+      if (data) { list = data.saved || []; state.saved = list; }
     } catch (_) { /* 读不到就还显示旧的 */ }
     if (!list.length) { $("tp-saved-card").hidden = true; return; }
     $("tp-saved-card").hidden = false;
@@ -444,19 +496,129 @@
     });
   }
 
+  /* ---------------- 现拍一张：只识别、不讲解 ---------------- */
+  function fileToDataURL(file) {
+    return new Promise((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res(String(r.result || ""));
+      r.onerror = () => rej(new Error("这张图读不出来"));
+      r.readAsDataURL(file);
+    });
+  }
+
+  /* 手机原图动辄十几兆，直接传既慢又容易顶到服务端上限：
+     先缩到长边 2400 再压 JPEG，跟识别页那条一个套路；缩不了就原样传。 */
+  async function shrinkForUpload(file, maxSide, quality) {
+    maxSide = maxSide || 2400;
+    quality = quality || 0.9;
+    const type = String(file.type || "");
+    if (type && type !== "image/jpeg" && type !== "image/png" && type !== "image/webp") {
+      return fileToDataURL(file);
+    }
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((res, rej) => {
+        const im = new Image();
+        im.onload = () => res(im);
+        im.onerror = () => rej(new Error("这张图打不开"));
+        im.src = url;
+      });
+      const natural = Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height) || 1;
+      const scale = Math.min(1, maxSide / natural);
+      const w = Math.max(1, Math.round((img.naturalWidth || img.width) * scale));
+      const h = Math.max(1, Math.round((img.naturalHeight || img.height) * scale));
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext("2d");
+      if (!ctx) return fileToDataURL(file);
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      const out = c.toDataURL("image/jpeg", quality);
+      return out && out.length > 200 ? out : fileToDataURL(file);
+    } catch (_) {
+      return fileToDataURL(file);
+    } finally {
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }
+  }
+
+  async function waitJob(jobId, onTick) {
+    for (let i = 0; i < 300; i++) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const st = await MC.get("/api/job/" + encodeURIComponent(jobId));
+      if (onTick) onTick(st);
+      if (st && st.status === "done") return st.result || {};
+      if (st && st.status === "error") throw new Error(st.error || "识别失败");
+    }
+    throw new Error("等太久了，先去历史页看看有没有认出来");
+  }
+
+  function quickButtons(disabled) {
+    ["tp-q-camera", "tp-q-album", "tp-q-file"].forEach((id) => {
+      const el = $(id);
+      if (el) el.disabled = !!disabled;
+    });
+  }
+
+  async function recognizeFiles(fileList) {
+    const files = Array.from(fileList || []).filter(Boolean);
+    if (!files.length || state.busy) return;
+    if (window.MC_PREVIEW) { note("tp-q-hint", "离线预览不能识别，接口不在这儿。"); return; }
+    const hint = $("tp-q-hint");
+    state.busy = true;
+    quickButtons(true);
+    refreshGate();
+    let stage = "upload";
+    try {
+      const heic = files.find((f) => /hei[cf]/i.test(String(f.type || "") + " " + String(f.name || "")));
+      if (heic) throw new Error("这是 iPhone 的 HEIC 图，网页读不了：在相册里选「拷贝为 JPG」或者截个屏再传。");
+      hint.textContent = "正在上传 " + files.length + " 张…";
+      const images = [];
+      for (const f of files) images.push({ name: "page.jpg", data: await shrinkForUpload(f) });
+      stage = "queue";
+      const r = await MC.post("/api/analyze", {
+        images_data: images,
+        no_ai: true,
+        provider: "doubao",
+        instrument: "",
+        role: "",
+        tempo: "",
+      });
+      if (!r || !r.job) throw new Error((r && r.msg) || "服务没接这单，稍后再试");
+      stage = "job";
+      hint.textContent = (r.status === "queued" ? "排队中…" : "识别中…") + "（只出谱面，不出 AI 讲解）";
+      const result = await waitJob(r.job, (st) => {
+        if (!st) return;
+        if (st.status === "queued" && st.position) {
+          hint.textContent = "排队中，前面还有 " + Math.max(0, st.position - 1) + " 单…";
+        } else if (st.status === "running") {
+          const tail = String(st.log || "").trim().split("\n").pop() || "";
+          hint.textContent = "识别中…" + (tail ? tail.slice(0, 36) : "（只出谱面）");
+        }
+      });
+      const no = result.history_number || ((result.meta || {}).index);
+      if (!no) throw new Error("认完了但历史编号没拿到，去「识别历史」里看看有没有");
+      hint.textContent = "认完了，正在载入…";
+      await loadHistory();
+      const value = "h:" + pad2(no);
+      $("tp-no").value = value;
+      await pickScore(value);
+      hint.textContent = "已认成第 " + pad2(no) + " 首并载入。这条没跑 AI 讲解，只有谱面。";
+    } catch (err) {
+      const msg = (err && err.message) || "识别没成";
+      hint.textContent = (stage === "upload" ? "上传失败：" : stage === "job" ? "识别失败：" : "没下单成功：") + msg;
+    } finally {
+      state.busy = false;
+      quickButtons(false);
+      refreshGate();
+    }
+  }
+
   /* ---------------- 交互绑定 ---------------- */
   function bind() {
     $("tp-no").addEventListener("change", (e) => pickScore(e.target.value));
-
-    Array.from(document.querySelectorAll("#tp-tabs .tp-tab")).forEach((t) => {
-      t.addEventListener("click", () => {
-        Array.from(document.querySelectorAll("#tp-tabs .tp-tab")).forEach((x) => x.classList.remove("on"));
-        t.classList.add("on");
-        document.querySelectorAll("[data-pane]").forEach((p) => {
-          p.hidden = p.dataset.pane !== t.dataset.tab;
-        });
-      });
-    });
 
     Array.from(document.querySelectorAll("#tp-modes .tp-tab")).forEach((t) => {
       t.addEventListener("click", () => {
@@ -469,6 +631,36 @@
         refreshGate();
       });
     });
+
+    /* 三个小入口：跟识别页那三个一个意思，只是都只认谱面不讲解 */
+    $("tp-q-camera").addEventListener("click", () => $("tp-file-camera").click());
+    $("tp-q-album").addEventListener("click", () => $("tp-file-album").click());
+    $("tp-q-file").addEventListener("click", () => $("tp-file-album").click());
+    ["tp-file-camera", "tp-file-album"].forEach((id) => {
+      $(id).addEventListener("change", (e) => {
+        recognizeFiles(e.target.files);
+        e.target.value = "";
+      });
+    });
+
+    const drop = $("tp-drop");
+    if (drop) {
+      /* 拖拽区只在有鼠标的桌面显示，手机上多一块空地没用 */
+      try {
+        drop.hidden = !window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+      } catch (_) { drop.hidden = false; }
+      ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => {
+        e.preventDefault();
+        drop.classList.add("over");
+      }));
+      ["dragleave", "dragend"].forEach((ev) => drop.addEventListener(ev, () => drop.classList.remove("over")));
+      drop.addEventListener("drop", (e) => {
+        e.preventDefault();
+        drop.classList.remove("over");
+        recognizeFiles(e.dataTransfer && e.dataTransfer.files);
+      });
+      drop.addEventListener("click", () => $("tp-file-album").click());
+    }
 
     ["tp-src-inst", "tp-src-key", "tp-dst-key", "tp-dst-inst", "tp-semis", "tp-clef", "tp-clef-oct", "tp-direction"]
       .forEach((id) => {
@@ -501,10 +693,13 @@
       return;
     }
     await loadHistory();
-    const want = new URLSearchParams(location.search).get("no");
+    const qs = new URLSearchParams(location.search);
+    const wantTid = qs.get("tid") || "";
+    const wantNo = qs.get("no") || "";
+    const want = wantTid ? "t:" + wantTid : (wantNo ? "h:" + pad2(wantNo) : "");
     if (want) {
-      $("tp-no").value = String(want);
-      if ($("tp-no").value) pickScore($("tp-no").value);
+      $("tp-no").value = want;
+      if ($("tp-no").value) pickScore(want);
     }
   }
 

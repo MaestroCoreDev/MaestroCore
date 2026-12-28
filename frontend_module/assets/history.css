@@ -113,6 +113,68 @@
 }
 .rec-ghost .rec-del { visibility: hidden; }
 
+/* ---------------- 识别历史 / 转换历史 两个页签 ---------------- */
+.hist-tabs {
+  display: flex;
+  gap: 8px;
+  margin: 14px 0 4px;
+}
+.hist-tab {
+  appearance: none;
+  padding: 7px 15px;
+  border-radius: 999px;
+  border: 1px solid var(--mc-border);
+  background: transparent;
+  color: var(--mc-text);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background .18s, color .18s, border-color .18s;
+}
+.hist-tab.on {
+  background: var(--mc-accent);
+  border-color: var(--mc-accent);
+  color: var(--mc-on-accent);
+}
+.hist-tab:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--mc-accent) 60%, transparent);
+  outline-offset: 3px;
+}
+/* 转换历史那行的下载钮：比垃圾桶窄一点，箭头朝下 */
+.rec-dl {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--mc-border) 78%, #fff);
+  background: linear-gradient(160deg, rgba(255, 255, 255, .86), rgba(255, 255, 255, .62));
+  color: var(--mc-accent);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--mc-accent) 8%, rgba(18, 20, 32, .06));
+  transition: color .18s, background .18s, border-color .18s, transform .18s var(--mc-spring);
+}
+.rec-dl:hover {
+  border-color: color-mix(in srgb, var(--mc-accent) 45%, var(--mc-border));
+  transform: translateY(-1px) scale(1.06);
+}
+.rec-dl:active { transform: scale(.92); }
+.rec-dl:disabled { opacity: .5; cursor: wait; }
+.rec-dl:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--mc-accent) 60%, transparent);
+  outline-offset: 3px;
+}
+#history-tr.list { gap: 12px; }
+#history-tr .item { color: inherit; }
+#history-tr .empty a { color: var(--mc-accent); }
+
+@media (max-width: 768px) {
+  .hist-tab { padding: 8px 15px; font-size: 13.5px; }
+}
+
 /* ---------------- 液态玻璃确认框 ---------------- */
 .mc-del-mask {
   position: fixed;

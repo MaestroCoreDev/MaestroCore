@@ -6,7 +6,7 @@
 .tp-card .card-head h2 { font-size: 16px; }
 .tp-card .card-head .hint { font-size: 12px; color: var(--mc-text-muted); }
 
-/* 两段式切换：历史 / 拍照，目标方式 */
+/* 三段式切换：按目标调 / 按半音 / 按乐器 */
 .tp-tabs {
   display: flex; flex-wrap: wrap; gap: 8px;
   margin: 4px 0 14px;
@@ -27,6 +27,51 @@
   border-color: var(--mc-accent);
   color: var(--mc-on-accent);
 }
+
+/* 现拍三个小入口：和识别页那三个一个意思，只是挤在一行 */
+.tp-quick {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+.tp-q {
+  flex: 1 1 0;
+  min-width: 0;
+  appearance: none;
+  padding: 9px 6px;
+  border-radius: 12px;
+  border: 1px solid var(--mc-border);
+  background: var(--mc-surface-2, transparent);
+  color: var(--mc-text);
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background .18s, border-color .18s, opacity .18s;
+}
+.tp-q:hover { border-color: var(--mc-accent); }
+.tp-q:disabled { opacity: .55; cursor: default; }
+.tp-q:focus-visible { outline: 2px solid var(--mc-accent); outline-offset: 2px; }
+
+/* 桌面上多一块拖拽区；手机上 JS 会藏掉它 */
+.tp-drop {
+  margin-top: 10px;
+  padding: 14px;
+  border: 1px dashed var(--mc-border);
+  border-radius: 12px;
+  font-size: 12.5px;
+  color: var(--mc-text-muted);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color .18s, background .18s;
+}
+.tp-drop.over {
+  border-color: var(--mc-accent);
+  background: color-mix(in srgb, var(--mc-accent) 10%, transparent);
+}
+.tp-drop[hidden] { display: none !important; }
 
 /* 一行一项：左边标题，右边控件 */
 .tp-field {
@@ -211,6 +256,9 @@
   /* 上面 .tp-ctrl input 那组把宽度拉满了，这里按更深一层压回来 */
   .tp-ctrl .tp-krow input[type="number"] { flex: 0 0 62px; width: 62px; }
   .tp-tab { padding: 8px 15px; font-size: 13.5px; }
+  /* 手机上三个入口一样挤一行，字稍小一点，别换行 */
+  .tp-quick { gap: 6px; }
+  .tp-q { padding: 10px 4px; font-size: 12.5px; border-radius: 11px; }
   .tp-go { width: 100%; padding: 12px; }
   .tp-mrow { flex-wrap: wrap; }
   .tp-mrow .tp-mno { flex: 0 0 44px; }

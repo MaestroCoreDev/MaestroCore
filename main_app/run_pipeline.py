@@ -87,12 +87,42 @@ def _archive_score(xml_path, payload, session=None):
     return xml_path
 
 
+def _count_score(xml_path):
+    """粗数一下这份谱有多少小节、多少音（不引库，正则够用，只用来填历史卡片）。"""
+    try:
+        text = open(xml_path, encoding="utf-8", errors="ignore").read()
+    except OSError:
+        return 0, 0
+    return text.count("<measure"), text.count("<pitch>")
+
+
+def _bare_payload(xml_path, title=None, instrument=None):
+    """只识别不讲解时用的壳：字段跟 AI 结果对齐，历史页才不会因为缺字段报错。"""
+    measures, notes = _count_score(xml_path)
+    return {
+        "summary": {
+            "title": (title or "").strip() or "未命名乐曲",
+            "total_measures": measures,
+            "total_notes": notes,
+        },
+        "ai": {},
+        "no_ai": True,
+        "provider": "",
+        "instrument": (instrument or "").strip(),
+        "source_file": os.path.basename(xml_path or ""),
+    }
+
+
 def run_pipeline(input_paths=None, tempo_spec=None, instrument=None, provider="doubao",
-                 title=None, role=None):
-    """流水线入口：不管成功、失败还是中途 return，都保证收掉这次的调试会话。"""
+                 title=None, role=None, no_ai=False):
+    """流水线入口：不管成功、失败还是中途 return，都保证收掉这次的调试会话。
+
+    no_ai=True 时不跑第 3 步（豆包讲解），只出谱面并照样进历史记录——
+    移调页的「拍照」入口走这条，省一次模型调用，也让用户拿到能直接转的谱子。
+    """
     try:
         return _run_pipeline_impl(input_paths, tempo_spec=tempo_spec, instrument=instrument,
-                                  provider=provider, title=title, role=role)
+                                  provider=provider, title=title, role=role, no_ai=no_ai)
     finally:
         try:
             import debug_store  # 同一个模块对象，会话是全局的
@@ -102,7 +132,7 @@ def run_pipeline(input_paths=None, tempo_spec=None, instrument=None, provider="d
 
 
 def _run_pipeline_impl(input_paths=None, tempo_spec=None, instrument=None, provider="doubao",
-                       title=None, role=None):
+                       title=None, role=None, no_ai=False):
     print("========================================")
     print("         启动 MaestroCore 引擎          ")
     print("========================================")
@@ -284,17 +314,30 @@ def _run_pipeline_impl(input_paths=None, tempo_spec=None, instrument=None, provi
         return None
 
     # --- 步骤 3：豆包 AI 讲解（读刚识别出的 XML，出练琴方案）---
-    print(f"\n>>> [模块 3/3] 启动 AI 谱面讲解（{provider}）...")
     payload = None
-    try:
-        from ai_analyzer import analyze_music_with_ai
-        # 速度 OCR 必须用矫正后的图，坐标才和 homr 记下的一致
-        payload = analyze_music_with_ai(result_xml, provider, tempo_spec=tempo_spec,
-                                        image_path=rectified_paths[0], instrument=instrument,
-                                        image_paths=list(rectified_paths),
-                                        title=title, role=role)
-    except Exception as exc:
-        print(f"[模块 3] 跳过 AI 讲解：{exc}")
+    if no_ai:
+        # 只有谱面、不叫模型：谱子照样进历史记录，曲名先按用户填的或“未命名乐曲”
+        print("\n>>> [模块 3/3] 按请求跳过 AI 讲解（只出谱面）")
+        payload = _bare_payload(result_xml, title=title, instrument=instrument)
+        try:
+            _import_ai_module()
+            from history_store import save_record
+            save_record(payload, result_xml)
+            print(f"[归档] 已建历史记录：{payload.get('history_folder')}")
+        except Exception as exc:  # noqa: BLE001
+            print(f"[模块 3] 历史记录建不起来：{exc}")
+            payload = None
+    else:
+        print(f"\n>>> [模块 3/3] 启动 AI 谱面讲解（{provider}）...")
+        try:
+            from ai_analyzer import analyze_music_with_ai
+            # 速度 OCR 必须用矫正后的图，坐标才和 homr 记下的一致
+            payload = analyze_music_with_ai(result_xml, provider, tempo_spec=tempo_spec,
+                                            image_path=rectified_paths[0], instrument=instrument,
+                                            image_paths=list(rectified_paths),
+                                            title=title, role=role)
+        except Exception as exc:
+            print(f"[模块 3] 跳过 AI 讲解：{exc}")
 
     # --- 收尾：谱面进历史记录，副产物进 temp_debug ---
     result_xml = _archive_score(result_xml, payload,
