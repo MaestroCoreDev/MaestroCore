@@ -15,6 +15,7 @@
     lastFile: null,    // 最近一次转换产出的文件 id
     lastFileDesc: "",
     soft: {},          // 自动填的字段 → 黄框提示
+    confirmed: 0,      // 音域差太多时，第一次点只做确认，第二次才真转
   };
 
   function mark(el, kind) {
@@ -129,6 +130,14 @@
     $("tp-result-card").hidden = true;
     $("tp-title-chip").textContent = (data.title || "未命名") + " · " + (data.measures || 0) + " 小节";
 
+    /* 多声部要不要拦：现在只处理第一声部，钢琴双谱表 / 总谱 / 合唱会漏声部，必须说清楚 */
+    if (data.multi_part) {
+      note("tp-single-hint", "这份谱有 " + (data.part_count || 2) + " 个声部，现在只会转第一声部：" +
+        "钢琴双谱表、总谱、多声部合唱的其它声部会被漏掉。要转请先在打谱软件里拆成单声部分谱，或者只当参考看。");
+    } else {
+      note("tp-single-hint", "");
+    }
+
     /* 原乐器：谱面里一般不写，先留空让人自己点 */
     fillSelect($("tp-src-inst"), data.instruments || [], "选原乐器…");
     let guessInst = "";
@@ -233,6 +242,20 @@
     return out.sort((a, b) => a.measure - b.measure);
   }
 
+  /* 两种乐器的音域差：目标乐器装不下源乐器的低音/高音各差几个半音。
+     差得多就先让人确认一次，别一声不响给一份一半吹不出来的谱。 */
+  function findInst(key) {
+    return ((state.meta && state.meta.instruments) || []).find((i) => i.key === key) || null;
+  }
+
+  function rangeGap() {
+    if (state.mode !== "instrument") return 0;
+    const src = findInst($("tp-src-inst").value);
+    const dst = findInst($("tp-dst-inst").value);
+    if (!src || !dst || !src.range || !dst.range || !src.range.length || !dst.range.length) return 0;
+    return Math.max(0, dst.range[0] - src.range[0]) + Math.max(0, src.range[1] - dst.range[1]);
+  }
+
   /* ---------------- 必填校验 / 按钮开关 ---------------- */
   function missingList() {
     const miss = [];
@@ -257,10 +280,15 @@
     mark($("tp-semis"), state.mode !== "semitones" ? null : ($("tp-semis").value.trim() ? null : "missing"));
 
     $("tp-go").disabled = miss.length > 0;
+    $("tp-go").textContent = "开始转换";
+    state.confirmed = 0;
     if (miss.length) {
       note("tp-missing", "还差：" + miss.join("、") + "。这几项机器猜不准，得你自己定。");
     } else {
-      note("tp-missing", "");
+      const gap = rangeGap();
+      note("tp-missing", gap >= 5
+        ? "这两种乐器音域差 " + gap + " 个半音：转完会有一片音在原乐器上吹得出来、到目标乐器上吹不出来。点一下按钮会先让你确认一次。"
+        : "");
     }
   }
 
@@ -269,6 +297,16 @@
     if (!state.meta) return;
     const miss = missingList();
     if (miss.length) { refreshGate(); return; }
+
+    /* 音域差太多：第一次点只把话说清楚，第二次点才真转 */
+    const gap = rangeGap();
+    if (gap >= 5 && !state.confirmed) {
+      state.confirmed = gap;
+      $("tp-go").textContent = "确认：音域差 " + gap + " 个半音，还转？";
+      note("tp-missing", "这两种乐器音域差 " + gap + " 个半音。真转了会给你一份谱，但有些音到目标乐器上吹不出来，" +
+        "要么自己挪八度，要么换个乐器。想清楚了再点一次按钮。");
+      return;
+    }
 
     const payload = {
       no: state.meta.no,
@@ -291,7 +329,6 @@
 
     const btn = $("tp-go");
     btn.disabled = true;
-    const old = btn.textContent;
     btn.textContent = "转换中…";
     $("tp-status").textContent = "转换中…";
     try {
@@ -308,7 +345,8 @@
       $("tp-warn").hidden = true;
       $("tp-download").disabled = true;
     } finally {
-      btn.textContent = old;
+      btn.textContent = "开始转换";
+      state.confirmed = 0;
       refreshGate();
     }
   }
@@ -330,14 +368,27 @@
     ).join("");
 
     const warns = [];
+    let hard = false;
     if (res.missing_key) warns.push("原谱里没读到调号，按 C 大调起的，转出来的调号可能不准。");
-    if (res.range && (res.range.low || res.range.high)) {
-      warns.push("有 " + ((res.range.low || 0) + (res.range.high || 0)) + " 个音超出目标乐器音域（低 " +
-        (res.range.low || 0) + " 个、高 " + (res.range.high || 0) + " 个），吹到那儿要自己挪八度。");
+    const over = res.range ? ((res.range.low || 0) + (res.range.high || 0)) : 0;
+    if (over) {
+      const total = res.range.total || 0;
+      const pct = total ? Math.round(over * 100 / total) : 0;
+      warns.push("⚠ 有 " + over + " 个音超出目标乐器音域（低 " + (res.range.low || 0) + " 个、高 " +
+        (res.range.high || 0) + " 个" + (pct ? "，占 " + pct + "%" : "") +
+        "）：画得出来，但到乐器上吹不出来，这些音得自己挪八度。");
+      if (pct >= 15) hard = true;
     }
-    if (res.cross_ok === false) warns.push("两个引擎算出来的结果不一致，这份先别用。");
-    if (warns.length) { $("tp-warn").textContent = warns.join(" "); $("tp-warn").hidden = false; }
-    else $("tp-warn").hidden = true;
+    if (res.spelling_ok === false) warns.push("这份是 music21 严格模式转的，音符和原谱对不上，升降号没重新校准，谱面上可能出现难读的写法。");
+    if (res.cross_ok === false) { warns.push("两个引擎算出来的结果不一致，这份先别用。"); hard = true; }
+    if (warns.length) {
+      $("tp-warn").textContent = warns.join(" ");
+      $("tp-warn").hidden = false;
+      $("tp-warn").classList.toggle("tp-warn-hard", hard);
+    } else {
+      $("tp-warn").hidden = true;
+      $("tp-warn").classList.remove("tp-warn-hard");
+    }
 
     $("tp-download").disabled = false;
     $("tp-preview").innerHTML = (res.preview || []).map((m) => {

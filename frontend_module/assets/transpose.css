@@ -154,6 +154,23 @@
   font-size: 12.5px;
   line-height: 1.7;
 }
+/* 超域面积大 / 两引擎打架：黄框升级成红框 + 加粗，别让人当普通提示略过 */
+.tp-warn.tp-warn-hard {
+  background: rgba(211,59,40,.12);
+  border-color: rgba(211,59,40,.5);
+  color: #c9412f;
+  font-weight: 600;
+}
+/* 多声部提醒：卡片顶部一条，跟必填红条区分开 */
+.tp-alert {
+  margin: 2px 0 12px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(217,154,19,.12);
+  border: 1px solid rgba(217,154,19,.42);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
 .tp-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
 
 /* 预览：每小节一行，音名横排 */

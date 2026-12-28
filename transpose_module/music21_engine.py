@@ -84,7 +84,9 @@ def transpose_file(src_path, dst_path, opts):
 
     # music21 不会替我们写 <transpose>：读回来自己补一遍，回放才是实音
     sc = engine.load(dst_path)
-    engine.respell_from_source(score, sc, p)
+    # 拼写校准：music21 的读音符顺序可能跟原谱不完全对应，对不上就返回 False，
+    # 这时候拼写没校准，得如实告诉用户，不能装作没事。
+    spell_ok = engine.respell_from_source(score, sc, p)
     engine._apply_transpose_element(sc, p)
     sc.save(dst_path)
 
@@ -107,6 +109,7 @@ def transpose_file(src_path, dst_path, opts):
     rng = instruments.range_check(p.get("target_instrument"), lows, highs)
     result = engine.describe(p, rng, ok)
     result["engine"] = "music21"
+    result["spelling_ok"] = bool(spell_ok)
     return result, engine._preview(sc)
 
 

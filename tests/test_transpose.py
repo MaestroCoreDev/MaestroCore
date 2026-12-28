@@ -57,6 +57,25 @@ SRC = """<?xml version="1.0" encoding="UTF-8"?>
 NO_KEY = SRC.replace("<key><fifths>0</fifths></key>", "").replace(
     "<attributes><key><fifths>-1</fifths></key></attributes>", "")
 
+# 两段谱（钢琴那种双谱表）：第一声部照旧，第二声部只有一小节低音
+TWO_PART = (
+    SRC
+    .replace('<part-list><score-part id="P1"><part-name>Trombone</part-name></score-part></part-list>',
+             '<part-list><score-part id="P1"><part-name>Right</part-name></score-part>'
+             '<score-part id="P2"><part-name>Left</part-name></score-part></part-list>')
+    .replace(""" </part>
+</score-partwise>""", """ </part>
+ <part id="P2">
+  <measure number="1">
+   <attributes><divisions>2</divisions>
+    <key><fifths>0</fifths></key>
+    <clef><sign>F</sign><line>4</line></clef></attributes>
+   <note><pitch><step>C</step><octave>3</octave></pitch><duration>1</duration><type>eighth</type></note>
+  </measure>
+ </part>
+</score-partwise>""")
+)
+
 
 class TransposeCase(unittest.TestCase):
     """每个用例自己一份临时目录 + 一首谱。"""
@@ -176,6 +195,60 @@ class TestMissingKey(TransposeCase):
         self.assertEqual(result["target_key"], "D")
 
 
+class TestReviewFixes(TransposeCase):
+    """2026-12-28 复核提的四条（单声部限制、补第 1 小节、拼写校准、音域提示）。"""
+
+    def test_no_measure_one_gets_prepended(self):
+        # 只填了第 3 小节的 F，接口直接传进来也得从第 1 小节的 C 起算
+        result, _ = self.run_opts({
+            "mode": "key", "target_key": "Eb", "target_mode": "major",
+            "source_keys": [{"measure": 3, "key": "F", "mode": "major"}],
+        })
+        self.assertEqual(result["delta"], 3)
+        self.assertEqual([(c["measure"], c["key"]) for c in result["key_changes"]],
+                         [(1, "Eb"), (3, "Ab")])
+
+    def test_spelling_ok_reported(self):
+        result, _ = self.run_opts({"mode": "key", "target_key": "Bb", "target_mode": "major"})
+        self.assertTrue(result["spelling_ok"])
+
+    def test_range_has_total(self):
+        result, _ = self.run_opts({
+            "mode": "instrument", "source_instrument": "trombone", "target_instrument": "trumpet_bflat",
+        })
+        self.assertEqual(result["range"]["total"], 6)
+
+
+class TestNoKeyNoMeasureOne(TransposeCase):
+    source = NO_KEY
+
+    def test_refuses_when_nothing_to_anchor(self):
+        # 谱面没调号、用户又只给中途变调点：不许猜，直接报错让前端把原调填上
+        with self.assertRaises(engine.TransposeError):
+            engine.plan(engine.load(self.src), {
+                "mode": "key", "target_key": "Eb", "target_mode": "major",
+                "source_keys": [{"measure": 3, "key": "F", "mode": "major"}],
+            })
+
+
+class TestMultiPart(TransposeCase):
+    source = TWO_PART
+
+    def test_multi_part_flagged(self):
+        meta = engine.source_meta(self.src, "双谱表")
+        self.assertEqual(meta["part_count"], 2)
+        self.assertTrue(meta["multi_part"])
+
+    def test_single_part_not_flagged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "one.musicxml")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(SRC)
+            meta = engine.source_meta(path, "单声部")
+        self.assertEqual(meta["part_count"], 1)
+        self.assertFalse(meta["multi_part"])
+
+
 class TestInstruments(unittest.TestCase):
     def test_offsets(self):
         cat = {i["key"]: i for i in instruments.catalogue()}
@@ -189,6 +262,12 @@ class TestInstruments(unittest.TestCase):
         res = instruments.range_check("trumpet_bflat", [50], [60])
         self.assertEqual(res["below"], 1)
         self.assertEqual(res["above"], 0)
+        self.assertEqual(res["total"], 1)
+
+    def test_catalogue_carries_range(self):
+        cat = {i["key"]: i for i in instruments.catalogue()}
+        self.assertEqual(cat["trumpet_bflat"]["range"], [52, 82])
+        self.assertEqual(cat["trombone"]["range"], [40, 70])
 
 
 @unittest.skipUnless(HAS21, "没装 music21，跳过对拍")

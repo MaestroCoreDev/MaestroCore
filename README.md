@@ -110,7 +110,7 @@ py api_server\server.py --port 9000 --no-browser
 | 历史 | `/history.html` | 以前跑过的记录清单 |
 | 记录详情 | `/record.html?no=01` | 某一次的完整结果 |
 | 节拍器 | `/metronome.html` | 网页版节拍器，可跟随谱面按小节自动变速 |
-| 移调 | `/transpose.html` | 拿历史里的谱子改调 / 改谱号 / 换乐器，另存一份 MusicXML |
+| 移调 | `/transpose.html` | 拿历史里的谱子改调 / 改谱号 / 换乐器，另存一份 MusicXML（只处理第一声部，多声部请先拆成单声部分谱） |
 | 设置 | `/settings.html` | 音色、重音、音量、玻璃/动画、主题与兑换码、隐私说明入口 |
 | 账号 | `/account.html` | 登录注册、本机账号管理、改密码、注销、退出全部设备 |
 | 隐私 | `/privacy.html` | 账号与谱面数据怎么存、留多久、你的权利 |
@@ -130,7 +130,7 @@ metronome_module/节拍器（独立引擎 + Tk 界面）
 transpose_module/ 移调引擎（MusicXML 后处理，不碰识别主流程）
 rectify_module/  纸张透视矫正
 homr_module/     谱面识别引擎（外部项目，不随本仓库分发）
-tests/           回归测试（账号/会话/兑换码/节拍器分段/移调，47 条）
+tests/           回归测试（账号/会话/兑换码/节拍器分段/移调，54 条）
 history/         历史记录（运行时生成，已 gitignore）
 temp_debug/      副产物（运行时生成，已 gitignore）
 scores/          待识别谱面输入目录（已 gitignore）

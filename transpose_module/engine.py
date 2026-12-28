@@ -233,6 +233,15 @@ def plan(score, opts):
         segs.sort()
     else:
         segs = src_segs
+
+    # 第 1 小节那份原调必须在：只给了中途变调点时，整首会被当成从那个调起算，
+    # 转出来的音程就整体偏了（前端会补，但接口是公开的，这里得自己兜住）。
+    if segs and segs[0][0] != 1:
+        if src_segs:
+            segs = [(1, src_segs[0][1], src_segs[0][2])] + [s for s in segs if s[0] != 1]
+        elif user_segs:
+            raise TransposeError("第 1 小节的原调没填，谱面里也没读到，先在“原调”里定一个再转")
+
     missing_key = not segs
     if missing_key:
         segs = [(1, 0, "major")]
@@ -668,13 +677,14 @@ def _verify(src_path, dst_path, p):
 
 # ---------------------------------------------------------------- 对外
 def source_meta(path, title=""):
-    """给页面自动填表用：曲名、调号、谱号、小节数、有没有缺调号。"""
+    """给页面自动填表用：曲名、调号、谱号、小节数、有没有缺调号、几个声部。"""
     score = load(path)
     segs = score.key_segments()
     clefs = score.clefs()
     measures = 0
     for part in score.parts[:1]:
         measures = len(score.measures(part))
+    part_count = len(score.parts)
     clef_code = ""
     if clefs:
         sign, line = clefs[0][1], clefs[0][2]
@@ -685,6 +695,8 @@ def source_meta(path, title=""):
     return {
         "title": title,
         "measures": measures,
+        "part_count": part_count,
+        "multi_part": part_count > 1,
         "key_segments": [{"measure": no, "fifths": f, "key": keys.key_name(f, m),
                           "label": keys.key_signature_label(f)} for no, f, m in segs],
         "key_confident": bool(segs),
@@ -703,6 +715,7 @@ def describe(p, rng, verified):
         "delta": p["delta"],
         "steps": p["steps"],
         "engine": "builtin",
+        "spelling_ok": True,   # 内置引擎的拼写是算出来的，天然校准
         "verified": bool(verified),
         "missing_key": p["missing_key"],
         "source_key": keys.key_name(p["source_segments"][0][1], p["source_segments"][0][2]),

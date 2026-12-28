@@ -88,7 +88,7 @@ def label(key):
 
 
 def range_check(key, lows, highs):
-    """音域检查：返回 (最低, 最高, 低出去几个音, 高出去几个音)。"""
+    """音域检查：返回 (最低, 最高, 低出去几个音, 高出去几个音, 一共几个音)。"""
     rng = RANGES.get(str(key or ""))
     if not rng or not lows or not highs:
         return None
@@ -96,10 +96,11 @@ def range_check(key, lows, highs):
     low_over = sum(1 for x in lows if x < rng[0])
     high_over = sum(1 for x in highs if x > rng[1])
     return {"low": lo, "high": hi, "below": low_over, "above": high_over,
-            "range": [rng[0], rng[1]]}
+            "total": len(lows), "range": [rng[0], rng[1]]}
 
 
 def catalogue():
     """给页面下拉框用的清单（保持顺序，别让用户在一堆乱序里找乐器）。"""
-    return [{"key": k, "label": v[0], "offset": v[1], "clef": v[2]}
+    return [{"key": k, "label": v[0], "offset": v[1], "clef": v[2],
+             "range": list(RANGES.get(k, ()))}
             for k, v in INSTRUMENTS.items()]
