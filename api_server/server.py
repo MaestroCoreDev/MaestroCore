@@ -30,6 +30,7 @@ import os
 import pathlib
 import re
 import secrets
+import shutil
 import socket
 import sys
 import threading
@@ -1212,6 +1213,7 @@ def _transpose_generate(handler, payload):
         "from_tid": tid,
         "title": rec.get("title") or "",
         "download": "/api/transpose/file/%s" % fid,
+        "pdf": "/api/transpose/pdf/%s" % fid,
         "preview": preview,
         "key_changes": result.get("key_changes") or [],
     })
@@ -1237,8 +1239,89 @@ def _transpose_file(handler, fid):
     return {"file": target, "name": (str(fid) + ".musicxml")}, 200
 
 
+# 服务器上能用的排谱程序（MuseScore），把 MusicXML 排成能直接点开看的 PDF。
+# 装的是 musescore3 包，二进制叫 mscore3；找不到就退回只给 MusicXML。
+_MUSESCORE_BINS = ("mscore3", "musescore3", "mscore", "musescore", "mscore4", "musescore4")
+_render_lock = threading.Lock()
+
+
+def _musescore_bin():
+    for name in _MUSESCORE_BINS:
+        path = shutil.which(name)
+        if path:
+            return path
+    return ""
+
+
+def _pdf_ok(path):
+    try:
+        with open(path, "rb") as fh:
+            return fh.read(5) == b"%PDF-"
+    except OSError:
+        return False
+
+
+def _transpose_render_pdf(owner, fid):
+    """把转好的 MusicXML 排成 PDF，排好就留在旁边复用。
+
+    第一次点下载才排（一份几十秒不出来，不该让"开始转换"跟着卡），
+    MuseScore 在服务器上是无头的，得给它 QT_QPA_PLATFORM=offscreen。
+    """
+    folder = _transpose_dir(owner)
+    src = folder / (fid + ".musicxml")
+    dst = folder / (fid + ".pdf")
+    if not src.is_file():
+        return None
+    try:
+        if dst.is_file() and dst.stat().st_size > 800 \
+                and dst.stat().st_mtime >= src.stat().st_mtime and _pdf_ok(dst):
+            return dst
+    except OSError:
+        pass
+    exe = _musescore_bin()
+    if not exe:
+        return None
+    part = folder / (fid + ".part.pdf")
+    env = dict(os.environ)
+    env["QT_QPA_PLATFORM"] = "offscreen"
+    env["HOME"] = env.get("HOME") or "/tmp"
+    env.pop("DISPLAY", None)
+    try:
+        with _render_lock:
+            subprocess.run([exe, "-o", str(part), str(src)], env=env, timeout=180,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        if part.is_file() and _pdf_ok(part):
+            part.replace(dst)
+            return dst
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        if part.exists():
+            part.unlink()
+    except OSError:
+        pass
+    return None
+
+
+def _transpose_pdf(handler, fid):
+    """下载这份转好的谱的 PDF（能直接点开看的那种）。"""
+    if not _account(handler):
+        return {"error": "先登录账号再下载"}, 401
+    fid = str(fid or "").strip()
+    if not _TRANSPOSE_ID_RE.match(fid):
+        return {"error": "文件编号不对"}, 400
+    owner = _owner(handler)
+    path = _transpose_render_pdf(owner, fid)
+    if path is None:
+        return {"error": "这份暂时排不出 PDF（服务器那边的排谱程序没跑通），"
+                         "先下 MusicXML 用打谱软件打开。"}, 503
+    # 文件名给英文：中文塞进 Content-Disposition 容易在 Firefox 里变成乱码，
+    # 真正好看的中文名由前端 a.download 起。
+    return {"file": path, "name": "%s.pdf" % fid}, 200
+
+
 def _transpose_delete(handler, fid):
-    """删掉一份转过的谱：谱面、元信息、对拍剩的临时文件一起物理删除。
+    """删掉一份转过的谱：谱面、元信息、PDF、对拍剩的临时文件一起物理删除。
 
     只认本人目录下、编号格式对得上的文件；别人的 id 传进来也只会 404。
     """
@@ -1249,7 +1332,8 @@ def _transpose_delete(handler, fid):
         return {"error": "文件编号不对"}, 400
     folder = _transpose_dir(_owner(handler))
     removed = []
-    for name in (fid + ".musicxml", fid + ".builtin.musicxml", fid + ".json"):
+    for name in (fid + ".musicxml", fid + ".builtin.musicxml", fid + ".json", fid + ".pdf",
+                 fid + ".part.pdf"):
         path = folder / name
         try:
             if path.is_file():
@@ -1879,6 +1963,18 @@ class Handler(BaseHTTPRequestHandler):
                 except OSError:
                     return self._json({"error": "文件读不到"}, 404)
                 return self._send(200, raw, "application/xml; charset=utf-8",
+                                  extra={"Content-Disposition":
+                                         'attachment; filename="%s"' % data.get("name")})
+            return self._json(data, code)
+        if route.startswith("/api/transpose/pdf/"):
+            fid = route.rsplit("/", 1)[-1]
+            data, code = _transpose_pdf(self, fid)
+            if data.get("file") is not None:
+                try:
+                    raw = data["file"].read_bytes()
+                except OSError:
+                    return self._json({"error": "文件读不到"}, 404)
+                return self._send(200, raw, "application/pdf",
                                   extra={"Content-Disposition":
                                          'attachment; filename="%s"' % data.get("name")})
             return self._json(data, code)

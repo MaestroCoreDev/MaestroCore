@@ -468,6 +468,7 @@
       $("tp-preview").innerHTML = "";
       $("tp-warn").hidden = true;
       $("tp-download").disabled = true;
+      $("tp-download-xml").disabled = true;
     } finally {
       btn.textContent = "开始转换";
       state.confirmed = 0;
@@ -515,6 +516,7 @@
     }
 
     $("tp-download").disabled = false;
+    $("tp-download-xml").disabled = false;
     $("tp-preview").innerHTML = (res.preview || []).map((m, i) => {
       const tags = [];
       if (m.key) tags.push(m.key);
@@ -528,19 +530,43 @@
   }
 
   /* ---------------- 下载：带令牌取 blob，Firefox 拦 cookie 也能存 ---------------- */
-  async function download(fid, name) {
+  async function grab(url, filename) {
     const tok = (() => { try { return localStorage.getItem("mc.auth") || ""; } catch (_) { return ""; } })();
-    const resp = await fetch("/api/transpose/file/" + encodeURIComponent(fid), {
-      headers: tok ? { "X-MC-Auth": tok } : {},
-    });
-    if (!resp.ok) throw new Error("下载失败（" + resp.status + "）");
+    const resp = await fetch(url, { headers: tok ? { "X-MC-Auth": tok } : {} });
+    if (!resp.ok) {
+      let msg = "下载失败（" + resp.status + "）";
+      try {
+        const j = await resp.json();
+        if (j && j.error) msg = j.error;
+      } catch (_) { /* 不是 JSON 就用状态码那句 */ }
+      throw new Error(msg);
+    }
     const blob = await resp.blob();
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = (name || "transposed") + ".musicxml";
+    a.download = filename || "transposed";
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+  }
+
+  function fileURL(fid, kind) {
+    return "/api/transpose/" + (kind === "xml" ? "file/" : "pdf/") + encodeURIComponent(fid);
+  }
+
+  /* 结果卡上那两个按钮：PDF 是给人看的，MusicXML 是给打谱软件的 */
+  async function saveAs(fid, desc, kind, btn) {
+    if (!fid) return;
+    const label = btn && btn.textContent;
+    if (btn) { btn.disabled = true; btn.textContent = kind === "xml" ? "准备中…" : "排版中…"; }
+    try {
+      await grab(fileURL(fid, kind), desc + (kind === "xml" ? ".musicxml" : ".pdf"));
+      setStatus(kind === "xml" ? "已存 MusicXML" : "已存 PDF");
+    } catch (err) {
+      setStatus(err.message || "下载失败");
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+    }
   }
 
   async function loadSaved() {
@@ -554,16 +580,13 @@
     $("tp-saved").innerHTML = list.map((s, i) =>
       '<div class="tp-srow" style="--tp-i:' + Math.min(i, 12) + '"><span class="tp-sname">' + esc(s.title || "乐谱") +
       ' <span class="tp-swhen">→ ' + esc(s.target || "") + " · " + esc(s.created || "") + "</span></span>" +
-      '<button type="button" class="btn btn-ghost tp-dl" data-fid="' + esc(s.id) + '" data-name="' +
-      esc((s.title || "移调") + "_" + (s.target || "")) + '">下载</button></div>'
+      '<button type="button" class="btn btn-ghost tp-dl" data-fid="' + esc(s.id) + '" data-kind="pdf" data-name="' +
+      esc((s.title || "移调") + "_" + (s.target || "")) + '">PDF</button>' +
+      '<button type="button" class="btn btn-ghost tp-dl" data-fid="' + esc(s.id) + '" data-kind="xml" data-name="' +
+      esc((s.title || "移调") + "_" + (s.target || "")) + '">XML</button></div>'
     ).join("");
     Array.from($("tp-saved").querySelectorAll(".tp-dl")).forEach((b) => {
-      b.addEventListener("click", async () => {
-        b.disabled = true;
-        try { await download(b.dataset.fid, b.dataset.name); }
-        catch (err) { setStatus(err.message || "下载失败"); }
-        finally { b.disabled = false; }
-      });
+      b.addEventListener("click", () => saveAs(b.dataset.fid, b.dataset.name, b.dataset.kind || "pdf", b));
     });
   }
 
@@ -786,14 +809,8 @@
 
     $("tp-add-key").addEventListener("click", () => addKeyRow("", ""));
     $("tp-go").addEventListener("click", go);
-    $("tp-download").addEventListener("click", async () => {
-      if (!state.lastFile) return;
-      const b = $("tp-download");
-      b.disabled = true;
-      try { await download(state.lastFile, state.lastFileDesc); }
-      catch (err) { setStatus(err.message || "下载失败"); }
-      finally { b.disabled = false; }
-    });
+    $("tp-download").addEventListener("click", () => saveAs(state.lastFile, state.lastFileDesc, "pdf", $("tp-download")));
+    $("tp-download-xml").addEventListener("click", () => saveAs(state.lastFile, state.lastFileDesc, "xml", $("tp-download-xml")));
   }
 
   async function boot() {
