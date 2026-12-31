@@ -27,6 +27,57 @@
     if (kind) el.classList.add(kind === "soft" ? "tp-soft" : "tp-missing");
   }
 
+  /* ---------------- 动效小工具 ----------------
+     这一页每换一个选项都要有动作，往上往下都得有：值变高从下面托上来，值变低从上面压下来。
+     只管站内那个「动画」开关（data-anim），系统的那套不改我们的判断。 */
+  const reduceMotion = document.documentElement.getAttribute("data-anim") === "off";
+
+  function play(el, cls, ms) {
+    if (!el || reduceMotion) return;
+    Array.from(el.classList).forEach((c) => {
+      if (c.indexOf("tp-anim-") === 0) el.classList.remove(c);
+    });
+    void el.offsetWidth;                 // 逼一次重排，同一个类才能重新从第一帧播
+    el.classList.add(cls);
+    clearTimeout(el._tpAnim);
+    el._tpAnim = setTimeout(() => el.classList.remove(cls), ms || 360);
+  }
+
+  /* 卡片第一次露脸：从下面托起来，别“啪”一下砸出来 */
+  function reveal(el) {
+    if (!el) return;
+    const was = el.hidden;
+    el.hidden = false;
+    if (was) play(el, "tp-anim-card", 420);
+  }
+
+  function setStatus(text) {
+    const el = $("tp-status");
+    if (!el || el.textContent === text) return;
+    el.textContent = text;
+    play(el, "tp-anim-pop", 320);
+  }
+
+  /* 音名 → 0~11，用来判断这次是往上转还是往下转 */
+  const PITCH = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  function keyPitch(spec) {
+    const m = /^([A-Ga-g])([#b♯♭]*)$/.exec(String(spec || "").split("|")[0].trim());
+    if (!m) return null;
+    let v = PITCH[m[1].toUpperCase()];
+    for (const c of m[2]) v += (c === "#" || c === "♯") ? 1 : -1;
+    return ((v % 12) + 12) % 12;
+  }
+  function dirOf(a, b) {
+    if (a == null || b == null || a === b) return "pop";
+    const d = ((b - a) % 12 + 12) % 12;
+    if (!d) return "pop";
+    return d <= 6 ? "up" : "down";
+  }
+  function numDir(a, b) {
+    if (isNaN(a) || isNaN(b) || a === b) return "pop";
+    return b > a ? "up" : "down";
+  }
+
   function note(id, text) {
     const el = $(id);
     if (!el) return;
@@ -88,26 +139,26 @@
     } catch (_) { made = []; }
 
     if (!hist.length && !made.length) {
-      sel.innerHTML = '<option value="">还没有谱子：用上面的「拍照 / 从相册选 / 电脑上选」认一张</option>';
+      sel.innerHTML = '<option value="">还没谱子：点上面三个按钮随便一个，先认一张</option>';
       return;
     }
-    sel.innerHTML = '<option value="">选一首…</option>';
+    sel.innerHTML = '<option value="">挑一份谱子…</option>';
     if (hist.length) {
-      const g = optGroup("识别历史");
+      const g = optGroup("我认过的");
       hist.forEach((rec) => {
         const o = document.createElement("option");
         o.value = "h:" + String(rec.index || "");
-        o.textContent = "识别 " + (rec.index ? rec.index + " · " : "") + (rec.title || "未命名");
+        o.textContent = (rec.index ? pad2(rec.index) + " · " : "") + (rec.title || "未命名");
         g.appendChild(o);
       });
       sel.appendChild(g);
     }
     if (made.length) {
-      const g = optGroup("转换历史");
+      const g = optGroup("我转过的");
       made.forEach((it) => {
         const o = document.createElement("option");
         o.value = "t:" + it.id;
-        o.textContent = "转过 · " + (it.title || "乐谱") + (it.target ? " → " + it.target : "");
+        o.textContent = (it.title || "乐谱") + (it.target ? " → " + it.target : "");
         g.appendChild(o);
       });
       sel.appendChild(g);
@@ -138,12 +189,12 @@
     const pick = splitPick(value);
     if (!pick.kind) {
       ["tp-meta-card", "tp-goal-card", "tp-result-card"].forEach((id) => { $(id).hidden = true; });
-      $("tp-status").textContent = "待选谱";
+      setStatus("待选谱");
       state.meta = null;
       state.srcQuery = "";
       return;
     }
-    $("tp-status").textContent = "读谱中…";
+    setStatus("读谱中…");
     let data;
     try {
       data = await MC.get(sourceURL(pick));
@@ -151,8 +202,8 @@
       state.meta = null;
       state.srcQuery = "";
       state.soft = {};
-      $("tp-status").textContent = "读谱失败";
-      $("tp-meta-card").hidden = false;
+      setStatus("读谱失败");
+      reveal($("tp-meta-card"));
       $("tp-goal-card").hidden = true;
       $("tp-result-card").hidden = true;
       $("tp-title-chip").textContent = "—";
@@ -173,9 +224,9 @@
     state.meta = data;
     state.srcQuery = sourceURL(pick);
     state.soft = {};
-    $("tp-status").textContent = "已载入";
-    $("tp-meta-card").hidden = false;
-    $("tp-goal-card").hidden = false;
+    setStatus("已载入");
+    reveal($("tp-meta-card"));
+    reveal($("tp-goal-card"));
     $("tp-result-card").hidden = true;
     $("tp-title-chip").textContent = (data.title || "未命名") + " · " + (data.measures || 0) + " 小节" +
       (data.kind === "transpose" ? " · 源：转过的谱" : "");
@@ -258,15 +309,34 @@
       "</select>" +
       '<button type="button" class="tp-del" title="删掉这条">×</button>';
     rows.appendChild(blank);
+    play(blank, "tp-anim-krow-in", 300);
     const sel = blank.querySelector("select");
     if (key) {
       const hit = keys.find((k) => k.key === key && (k.mode || "major") === "major") || keys.find((k) => k.key === key);
       if (hit) sel.value = hit.key + "|" + (hit.mode || "major");
     }
     if (soft) mark(sel, "soft");
-    sel.addEventListener("change", refreshGate);
+    let prevKey = keyPitch(sel.value);
+    sel.addEventListener("change", () => {
+      const next = keyPitch(sel.value);
+      play(sel, "tp-anim-" + dirOf(prevKey, next), 340);
+      prevKey = next;
+      refreshGate();
+    });
     blank.querySelector("input").addEventListener("input", refreshGate);
     blank.querySelector(".tp-del").addEventListener("click", () => {
+      // 删这条也给它一个退场：先量高度，再压到 0，别让下面的行硬跳一下
+      const h = blank.getBoundingClientRect().height;
+      if (!reduceMotion && blank.animate) {
+        blank.style.overflow = "hidden";
+        const a = blank.animate([
+          { height: h + "px", opacity: 1, transform: "translateX(0) scale(1)" },
+          { height: "0px", opacity: 0, transform: "translateX(16px) scale(.96)" },
+        ], { duration: 210, easing: "cubic-bezier(.4,0,.7,1)", fill: "forwards" });
+        a.onfinish = () => { blank.remove(); refreshGate(); };
+        refreshGate();
+        return;
+      }
       blank.remove();
       refreshGate();
     });
@@ -354,6 +424,7 @@
     if (gap >= 5 && !state.confirmed) {
       state.confirmed = gap;
       $("tp-go").textContent = "确认：音域差 " + gap + " 个半音，还转？";
+      play($("tp-go"), "tp-anim-pop", 340);
       note("tp-missing", "这两种乐器音域差 " + gap + " 个半音。真转了会给你一份谱，但有些音到目标乐器上吹不出来，" +
         "要么自己挪八度，要么换个乐器。想清楚了再点一次按钮。");
       return;
@@ -383,15 +454,15 @@
     const btn = $("tp-go");
     btn.disabled = true;
     btn.textContent = "转换中…";
-    $("tp-status").textContent = "转换中…";
+    setStatus("转换中…");
     try {
       const res = await MC.post("/api/transpose", payload);
       renderResult(res);
-      $("tp-status").textContent = "转好了";
+      setStatus("转好了");
       await loadSaved();
     } catch (err) {
-      $("tp-status").textContent = "转换失败";
-      $("tp-result-card").hidden = false;
+      setStatus("转换失败");
+      reveal($("tp-result-card"));
       $("tp-result-chip").textContent = "出错了";
       $("tp-summary").innerHTML = '<div class="tp-warn">' + esc((err && err.message) || "转换没成功") + "</div>";
       $("tp-preview").innerHTML = "";
@@ -407,7 +478,7 @@
   function renderResult(res) {
     state.lastFile = res.id;
     state.lastFileDesc = (res.title || "乐谱") + "_" + (res.target_key || res.instrument || "移调");
-    $("tp-result-card").hidden = false;
+    reveal($("tp-result-card"));
     $("tp-result-chip").textContent = res.engine === "music21" ? "music21 严格模式" : "内置引擎";
 
     const kvs = [];
@@ -416,8 +487,8 @@
     if (res.instrument) kvs.push(["目标乐器", res.instrument]);
     if (res.clef_label) kvs.push(["谱号", res.clef_label]);
     kvs.push(["自检", res.verified ? "逐音核对通过" : "没对不上（注意）"]);
-    $("tp-summary").innerHTML = kvs.map((k) =>
-      '<span class="tp-kv"><span>' + esc(k[0]) + "</span><b>" + esc(k[1]) + "</b></span>"
+    $("tp-summary").innerHTML = kvs.map((k, i) =>
+      '<span class="tp-kv" style="--tp-i:' + i + '"><span>' + esc(k[0]) + "</span><b>" + esc(k[1]) + "</b></span>"
     ).join("");
 
     const warns = [];
@@ -444,13 +515,13 @@
     }
 
     $("tp-download").disabled = false;
-    $("tp-preview").innerHTML = (res.preview || []).map((m) => {
+    $("tp-preview").innerHTML = (res.preview || []).map((m, i) => {
       const tags = [];
       if (m.key) tags.push(m.key);
       if (m.clef) tags.push(m.clef);
       const notes = (m.notes || []).join(" ");
       const more = m.count > (m.notes || []).length ? " …共 " + m.count + " 个音" : "";
-      return '<div class="tp-mrow"><span class="tp-mno">第 ' + m.no + " 小节</span>" +
+      return '<div class="tp-mrow" style="--tp-i:' + Math.min(i, 12) + '"><span class="tp-mno">第 ' + m.no + " 小节</span>" +
         tags.map((t) => '<span class="tp-mtag">' + esc(t) + "</span>").join("") +
         '<span class="tp-mnotes">' + esc(notes) + esc(more) + "</span></div>";
     }).join("");
@@ -479,9 +550,9 @@
       if (data) { list = data.saved || []; state.saved = list; }
     } catch (_) { /* 读不到就还显示旧的 */ }
     if (!list.length) { $("tp-saved-card").hidden = true; return; }
-    $("tp-saved-card").hidden = false;
-    $("tp-saved").innerHTML = list.map((s) =>
-      '<div class="tp-srow"><span class="tp-sname">' + esc(s.title || "乐谱") +
+    reveal($("tp-saved-card"));
+    $("tp-saved").innerHTML = list.map((s, i) =>
+      '<div class="tp-srow" style="--tp-i:' + Math.min(i, 12) + '"><span class="tp-sname">' + esc(s.title || "乐谱") +
       ' <span class="tp-swhen">→ ' + esc(s.target || "") + " · " + esc(s.created || "") + "</span></span>" +
       '<button type="button" class="btn btn-ghost tp-dl" data-fid="' + esc(s.id) + '" data-name="' +
       esc((s.title || "移调") + "_" + (s.target || "")) + '">下载</button></div>'
@@ -490,7 +561,7 @@
       b.addEventListener("click", async () => {
         b.disabled = true;
         try { await download(b.dataset.fid, b.dataset.name); }
-        catch (err) { $("tp-status").textContent = err.message || "下载失败"; }
+        catch (err) { setStatus(err.message || "下载失败"); }
         finally { b.disabled = false; }
       });
     });
@@ -618,15 +689,24 @@
 
   /* ---------------- 交互绑定 ---------------- */
   function bind() {
-    $("tp-no").addEventListener("change", (e) => pickScore(e.target.value));
+    $("tp-no").addEventListener("change", (e) => {
+      play(e.target, "tp-anim-pop", 300);
+      pickScore(e.target.value);
+    });
 
+    const MODES = ["key", "semitones", "instrument"];
     Array.from(document.querySelectorAll("#tp-modes .tp-tab")).forEach((t) => {
       t.addEventListener("click", () => {
+        const from = MODES.indexOf(state.mode);
+        if (t.dataset.mode === state.mode) return;      // 点自己那一下不重播
         Array.from(document.querySelectorAll("#tp-modes .tp-tab")).forEach((x) => x.classList.remove("on"));
         t.classList.add("on");
         state.mode = t.dataset.mode;
+        const to = MODES.indexOf(state.mode);
         document.querySelectorAll("[data-mode-pane]").forEach((p) => {
-          p.hidden = p.dataset.modePane !== state.mode;
+          const on = p.dataset.modePane === state.mode;
+          p.hidden = !on;
+          if (on) play(p, to >= from ? "tp-anim-pane-r" : "tp-anim-pane-l", 340);
         });
         refreshGate();
       });
@@ -665,12 +745,43 @@
     ["tp-src-inst", "tp-src-key", "tp-dst-key", "tp-dst-inst", "tp-semis", "tp-clef", "tp-clef-oct", "tp-direction"]
       .forEach((id) => {
         const el = $(id);
+        let prev = el.value;
+        let prevPitch = keyPitch(el.value);
+
+        /* 每换一个选项都按方向动一下：调往上转就从下面托上来，往下转就从上面压下来 */
+        const bump = () => {
+          if (id === "tp-src-key" || id === "tp-dst-key") {
+            const next = keyPitch(el.value);
+            play(el, "tp-anim-" + dirOf(prevPitch, next), 340);
+            prevPitch = next;
+          } else if (id === "tp-semis") {
+            play(el, "tp-anim-" + numDir(parseInt(prev, 10), parseInt(el.value, 10)), 340);
+            prev = el.value;
+          } else if (id === "tp-clef-oct") {
+            const n = parseInt(el.value, 10) || 0;
+            play(el, "tp-anim-" + (n > 0 ? "up" : n < 0 ? "down" : "pop"), 340);
+            prev = el.value;
+          } else if (id === "tp-direction") {
+            const v = el.value;
+            play(el, "tp-anim-" + (v === "up" ? "up" : v === "down" ? "down" : "pop"), 340);
+            prev = v;
+          } else {
+            play(el, "tp-anim-pop", 300);
+            prev = el.value;
+          }
+        };
+
         el.addEventListener("change", () => {
           if (id === "tp-src-inst") state.soft.inst = false;
           if (id === "tp-src-key") state.soft.key = null;
+          if (!(id === "tp-semis" && el.value === prev)) bump();
           refreshGate();
         });
-        el.addEventListener("input", refreshGate);
+        el.addEventListener("input", () => {
+          // 数字框是边敲边动的：每敲一下都跟着上下走
+          if (id === "tp-semis" && el.value !== prev) bump();
+          refreshGate();
+        });
       });
 
     $("tp-add-key").addEventListener("click", () => addKeyRow("", ""));
@@ -680,7 +791,7 @@
       const b = $("tp-download");
       b.disabled = true;
       try { await download(state.lastFile, state.lastFileDesc); }
-      catch (err) { $("tp-status").textContent = err.message || "下载失败"; }
+      catch (err) { setStatus(err.message || "下载失败"); }
       finally { b.disabled = false; }
     });
   }
@@ -688,7 +799,7 @@
   async function boot() {
     bind();
     if (window.MC_PREVIEW) {
-      $("tp-status").textContent = "离线预览";
+      setStatus("离线预览");
       $("tp-no").innerHTML = '<option value="">离线预览不能读接口</option>';
       return;
     }

@@ -263,3 +263,96 @@
   .tp-mrow { flex-wrap: wrap; }
   .tp-mrow .tp-mno { flex: 0 0 44px; }
 }
+
+/* ==========================================================================
+   选项反馈动画
+   这一页每换一个选项都得有动作：往上跳要有、往下沉也要有。
+   原生 select 改不了内部，就动元素本身——值变大时从下面托上来，值变小时从上面压下来，
+   一眼能看出「我是往上转了还是往下转了」。只认站内那个「动画」开关（data-anim），
+   跟历史页删除动画同一套规矩，不跟系统的 prefers-reduced-motion 走。
+   ========================================================================== */
+
+@keyframes tp-nudge-up {
+  0%   { transform: translateY(8px) scale(.982); opacity: .5; }
+  62%  { transform: translateY(-2px) scale(1.014); opacity: 1; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+@keyframes tp-nudge-down {
+  0%   { transform: translateY(-8px) scale(.982); opacity: .5; }
+  62%  { transform: translateY(2px) scale(1.014); opacity: 1; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+@keyframes tp-nudge-pop {
+  0%   { transform: scale(.965); opacity: .55; }
+  70%  { transform: scale(1.012); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+.tp-anim-up { animation: tp-nudge-up .32s cubic-bezier(.2,.9,.3,1.15); }
+.tp-anim-down { animation: tp-nudge-down .32s cubic-bezier(.2,.9,.3,1.15); }
+.tp-anim-pop { animation: tp-nudge-pop .24s ease-out; }
+
+/* 三块模式面板：往右切从右边滑进来，往左切从左边滑进来，跟页签的方向对得上 */
+@keyframes tp-pane-right {
+  from { opacity: 0; transform: translateX(16px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+@keyframes tp-pane-left {
+  from { opacity: 0; transform: translateX(-16px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+.tp-anim-pane-r { animation: tp-pane-right .3s cubic-bezier(.2,.9,.3,1.05); }
+.tp-anim-pane-l { animation: tp-pane-left .3s cubic-bezier(.2,.9,.3,1.05); }
+.tp-tab { transition: background .2s, color .2s, border-color .2s, transform .18s var(--mc-spring, cubic-bezier(.2,1.3,.4,1)); }
+.tp-tab:active { transform: scale(.95); }
+
+/* 整张卡片被点亮：不是「啪」地闪出来，是从下面托起来 */
+@keyframes tp-card-in {
+  from { opacity: 0; transform: translateY(12px) scale(.995); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+.tp-anim-card { animation: tp-card-in .36s cubic-bezier(.2,.9,.3,1.08); }
+
+/* 变调行：加一条从左边滑进来，删一条往右边缩走 */
+@keyframes tp-krow-in {
+  from { opacity: 0; transform: translateX(-10px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+.tp-anim-krow-in { animation: tp-krow-in .28s cubic-bezier(.2,.9,.3,1.1); }
+
+/* 结果摘要 / 预览 / 转过的清单：一条一条起来，别整块砸下来 */
+@keyframes tp-rise {
+  from { opacity: 0; transform: translateY(7px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.tp-summary .tp-kv,
+.tp-mrow,
+.tp-srow {
+  animation: tp-rise .3s cubic-bezier(.2,.9,.3,1.05) both;
+  animation-delay: calc(var(--tp-i, 0) * 42ms);
+}
+
+/* 页内那条状态小胶囊（待选谱 / 读谱中 / 转好了）换字时轻轻一跳 */
+@keyframes tp-chip-bump {
+  0%   { transform: scale(1); }
+  45%  { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
+#tp-status.tp-anim-pop { animation: tp-chip-bump .3s cubic-bezier(.2,1.2,.4,1); }
+
+/* 站内关掉动画时，这一页全静止；别让人一边关动画一边被塞动效 */
+[data-anim="off"] .tp-summary .tp-kv,
+[data-anim="off"] .tp-mrow,
+[data-anim="off"] .tp-srow,
+[data-anim="off"] .tp-card,
+[data-anim="off"] .tp-krow {
+  animation: none !important;
+}
+[data-anim="off"] .tp-anim-up,
+[data-anim="off"] .tp-anim-down,
+[data-anim="off"] .tp-anim-pop,
+[data-anim="off"] .tp-anim-pane-r,
+[data-anim="off"] .tp-anim-pane-l,
+[data-anim="off"] .tp-anim-card,
+[data-anim="off"] .tp-anim-krow-in {
+  animation: none !important;
+}

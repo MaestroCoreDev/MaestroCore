@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="assets/island.css?v=1245">
 <link rel="stylesheet" href="assets/aura.css?v=1242">
   <link rel="stylesheet" href="assets/aurora.css?v=1203">
-<link rel="stylesheet" href="assets/transpose.css?v=5">
+<link rel="stylesheet" href="assets/transpose.css?v=6">
 <link rel="icon" href="assets/img/favicon.ico">
 <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
 <meta name="theme-color" content="#f6f6f8">
@@ -46,11 +46,11 @@
     </div>
 
     <div class="tp-field">
-      <label for="tp-no">选哪一首<em class="tp-badge need">必填</em></label>
+      <label for="tp-no">拿哪一份谱<em class="tp-badge need">必填</em></label>
       <div class="tp-ctrl">
         <select id="tp-no"><option value="">读取中…</option></select>
       </div>
-      <p class="tp-hint">识别过的曲子在「识别历史」，以前转出来的谱在「转换历史」——转过的还能再拿回来转第二次。</p>
+      <p class="tp-hint" id="tp-no-hint">下拉分两组：上面是你认过的曲子，下面是以前转出来的谱。想再转一次就从下面拿，原谱一直不动。</p>
     </div>
 
     <div class="tp-field">
@@ -194,6 +194,6 @@
 <script src="assets/island.js?v=1248"></script>
 <script src="assets/notice.js?v=1242"></script>
 <script src="assets/app.js?v=1291"></script>
-<script src="assets/transpose.js?v=4"></script>
+<script src="assets/transpose.js?v=5"></script>
 </body>
 </html>
