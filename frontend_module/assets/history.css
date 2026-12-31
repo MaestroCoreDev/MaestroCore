@@ -112,6 +112,7 @@
               0 0 3px color-mix(in srgb, var(--mc-accent) 40%, #fff) !important;
 }
 .rec-ghost .rec-del { visibility: hidden; }
+.rec-ghost .rec-dl { visibility: hidden; }
 
 /* ---------------- 识别历史 / 转换历史 两个页签 ---------------- */
 .hist-tabs {
@@ -236,7 +237,9 @@
 }
 .mc-del-ico svg { width: 22px; height: 22px; }
 
-#mc-del-title {
+/* 弹窗标题：转换历史那份确认框（tr-del）是同一套结构，用类选择器一起管，
+   别再按 id 写死，不然克隆出来的第二个弹窗标题会没样式。 */
+.mc-del-card h3 {
   margin: 0 0 8px;
   text-align: center;
   font-size: 17px;

@@ -250,6 +250,11 @@ label.field span { display: block; font-size: 12px; color: var(--mc-text-muted);
 .badge.danger { background: #FBE6E4; color: #B54B45; }
 .badge.ok { background: #E5F6EC; color: #2E8B57; }
 
+/* [hidden] 本来等价于 display:none，但只要某个类写了 display:flex/grid 就能把它顶掉
+   （历史页两个列表同时出现、页签换了内容不换，就是这么来的）。这里统一兜一层，
+   以后别在每个组件里各补一条。 */
+[hidden] { display: none !important; }
+
 .list { display: flex; flex-direction: column; gap: 10px; }
 .item {
   padding: 12px 14px;

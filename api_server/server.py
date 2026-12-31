@@ -1237,6 +1237,31 @@ def _transpose_file(handler, fid):
     return {"file": target, "name": (str(fid) + ".musicxml")}, 200
 
 
+def _transpose_delete(handler, fid):
+    """删掉一份转过的谱：谱面、元信息、对拍剩的临时文件一起物理删除。
+
+    只认本人目录下、编号格式对得上的文件；别人的 id 传进来也只会 404。
+    """
+    if not _account(handler):
+        return {"error": "先登录账号再删除"}, 401
+    fid = str(fid or "").strip()
+    if not _TRANSPOSE_ID_RE.match(fid):
+        return {"error": "文件编号不对"}, 400
+    folder = _transpose_dir(_owner(handler))
+    removed = []
+    for name in (fid + ".musicxml", fid + ".builtin.musicxml", fid + ".json"):
+        path = folder / name
+        try:
+            if path.is_file():
+                path.unlink()
+                removed.append(name)
+        except OSError as exc:
+            return {"error": _err("删文件失败：", exc)}, 500
+    if not removed:
+        return {"error": "没有这份转过的谱"}, 404
+    return {"ok": True, "deleted": fid, "files": removed}, 200
+
+
 def latest_payload():
     """最近一次结果：先看 history 里最新的，再看根目录兜底。"""
     records = _index_records()
@@ -2134,6 +2159,12 @@ class Handler(BaseHTTPRequestHandler):
 
         if route == "/api/transpose":
             data, code = _transpose_generate(self, self._body_json())
+            return self._json(data, code)
+
+        if route == "/api/transpose/delete":
+            # 历史页「转换历史」里的垃圾桶：动画先播完，再过来做物理删除
+            payload = self._body_json()
+            data, code = _transpose_delete(self, payload.get("id") or payload.get("fid"))
             return self._json(data, code)
 
         if route == "/api/history/delete":
