@@ -132,26 +132,34 @@
             '<div class="body">' + (target ? esc(target) : "（没记目标）") + src +
               ' · ' + esc(it.created || "") + '</div>' +
           '</a>' +
-          '<button class="rec-dl" type="button" data-fid="' + esc(it.id) + '" data-name="' +
-          esc(title + "_" + (target || "移调")) + '" title="下载这份 MusicXML">↓</button>' +
+          '<button class="rec-dl rec-dl-txt" type="button" data-fid="' + esc(it.id) + '" data-kind="pdf" data-name="' +
+          esc(title + "_" + (target || "移调")) + '" title="下载 PDF（能直接点开看）">PDF</button>' +
+          '<button class="rec-dl rec-dl-txt" type="button" data-fid="' + esc(it.id) + '" data-kind="xml" data-name="' +
+          esc(title + "_" + (target || "移调")) + '" title="下载 MusicXML（给打谱软件）">XML</button>' +
           '<button class="rec-del" type="button" data-fid="' + esc(it.id) +
           '" aria-label="删除 ' + esc(title) + '" title="删除这份转过的谱">' + TRASH_SVG + '</button>' +
         '</div>';
     }).join("");
   }
 
-  async function saveFile(fid, name, btn) {
+  async function saveFile(fid, name, kind, btn) {
     const tok = (() => { try { return localStorage.getItem("mc.auth") || ""; } catch (_) { return ""; } })();
+    const url = "/api/transpose/" + (kind === "xml" ? "file/" : "pdf/") + encodeURIComponent(fid);
     if (btn) btn.disabled = true;
     try {
-      const resp = await fetch("/api/transpose/file/" + encodeURIComponent(fid), {
-        headers: tok ? { "X-MC-Auth": tok } : {},
-      });
-      if (!resp.ok) throw new Error("下载失败（" + resp.status + "）");
+      const resp = await fetch(url, { headers: tok ? { "X-MC-Auth": tok } : {} });
+      if (!resp.ok) {
+        let msg = "下载失败（" + resp.status + "）";
+        try {
+          const j = await resp.json();
+          if (j && j.error) msg = j.error;
+        } catch (_) { /* 不是 JSON 就按状态码说 */ }
+        throw new Error(msg);
+      }
       const blob = await resp.blob();
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = (name || "transposed") + ".musicxml";
+      a.download = (name || "transposed") + (kind === "xml" ? ".musicxml" : ".pdf");
       document.body.appendChild(a);
       a.click();
       setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
@@ -264,7 +272,7 @@
       return;
     }
     const dl = e.target.closest(".rec-dl");
-    if (dl) saveFile(dl.dataset.fid, dl.dataset.name, dl);
+    if (dl) saveFile(dl.dataset.fid, dl.dataset.name, dl.dataset.kind || "pdf", dl);
   });
 
   function show(tab) {

@@ -164,6 +164,12 @@
 }
 .rec-dl:active { transform: scale(.92); }
 .rec-dl:disabled { opacity: .5; cursor: wait; }
+/* 转换历史那两个钮改成写字：PDF 给人看、XML 给打谱软件，一个字比一个箭头清楚 */
+.rec-dl-txt {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: .3px;
+}
 .rec-dl:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--mc-accent) 60%, transparent);
   outline-offset: 3px;
